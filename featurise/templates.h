@@ -212,6 +212,8 @@ inline std::vector<CifAtom> parseCifAtoms(const std::string& text) {
   std::vector<CifAtom> atoms;
   static const std::regex TOKEN(R"('[^']*'|"[^"]*"|\S+)");
   size_t i = 0;
+  bool haveFirst = false;
+  std::string firstModel;
   while (i < lines.size()) {
     if (trimWs(lines[i]) != "loop_") { ++i; continue; }
     size_t j = i + 1;
@@ -229,26 +231,24 @@ inline std::vector<CifAtom> parseCifAtoms(const std::string& text) {
       if (at != std::string::npos) c.erase(at, 11);
       col[c] = k;
     }
-    bool haveFirst = false;
-    std::string firstModel;
     for (; j < lines.size(); ++j) {
       std::string line = trimWs(lines[j]);
       if (line.empty() || line[0] == '#' || line.compare(0, 5, "loop_") == 0) break;
       std::vector<std::string> row;
       for (auto it = std::sregex_iterator(line.begin(), line.end(), TOKEN); it != std::sregex_iterator(); ++it) {
         std::string t = it->str();
-        if (!t.empty() && (t[0] == '\'' || t[0] == '"')) t.erase(0, 1);
-        if (!t.empty() && (t.back() == '\'' || t.back() == '"')) t.pop_back();
+        if (t.size() >= 2 && (t.front() == '\'' || t.front() == '"') && t.back() == t.front()) t = t.substr(1, t.size() - 2);
         row.push_back(t);
       }
       if (row.empty() || row.size() < columns.size()) continue;
       auto pick = [&](const std::string& key, const std::string& fallback) { auto it = col.find(key); return it == col.end() ? fallback : row[it->second]; };
       std::string model = pick("pdbx_PDB_model_num", "1");
+      if (model == "." || model == "?") model = "1";
       if (!haveFirst) { firstModel = model; haveFirst = true; }
-      if (model != firstModel) break;
+      if (model != firstModel) continue;
       CifAtom a;
       std::string iCode = pick("pdbx_PDB_ins_code", ""), altLoc = pick("label_alt_id", "");
-      a.hetero = pick("group_PDB", "ATOM") == "HETATM";
+      a.hetero = upper(pick("group_PDB", "ATOM")) != "ATOM";
       a.name = pick("auth_atom_id", pick("label_atom_id", ""));
       a.altLoc = altLoc == "." || altLoc == "?" ? "" : altLoc;
       a.resName = upper(pick("auth_comp_id", pick("label_comp_id", "")));

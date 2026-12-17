@@ -208,7 +208,7 @@ inline const std::set<std::string>& inputFlags() {
   static const std::set<std::string> s = {"job", "sequence", "a3m", "paired-a3m", "pair-by", "search", "search-templates", "template",
                                           "template-search-chains", "kinds", "ligands", "smiles", "modify", "max-msa",
                                           "max-extra", "msa-mask", "template-pad", "no-span-chains", "ccd", "contacts",
-                                          "contacts-top", "mfold", "mfold-weights", "mfold-ensemble", "mfold-out",
+                                          "contacts-top", "mfold", "mfold-weights", "mfold-ensemble", "mfold-out", "ss",
                                           "max-template-date", "physicality", "prepared"};
   return s;
 }

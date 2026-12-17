@@ -190,6 +190,8 @@ inline FamilyFlags familyFlagsOf(const DialectRow& r) {
   f.ccdIdealConformers = flag(r, "ccdIdealConformers");
   f.nucleicUnknownRepC1 = flag(r, "nucleicUnknownRepC1");
   f.noTemplateEmbedder = flag(r, "noTemplateEmbedder");
+  f.rnaTemplateEmbedder = flag(r, "rnaTemplateEmbedder");
+  f.contactMapModule = flag(r, "contactMapModule");
   f.templateResolvedOnly = flag(r, "templateResolvedOnly");
   f.templateUncoveredChainGap = flag(r, "templateUncoveredChainGap");
   f.protenixTemplateSlots = flag(r, "protenixTemplateSlots");

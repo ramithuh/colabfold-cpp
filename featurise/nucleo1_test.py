@@ -127,10 +127,12 @@ class Nucleo1Test(unittest.TestCase):
                 oslot = other["batch.tokenAtomsToPseudoBeta.indices"][tok]
                 self.assertEqual(oslot - tok * od, 0 if tok in (0, 11) else 1)
 
-    def test_no_template_slot_and_a_template_is_refused(self):
-        self.assertEqual(self.export([dict(rna=dict(id="A", sequence=HAIRPIN, unpairedMsa=""))])["template.passes"], 0.0)
-        self.export(flags=[f"--sequence={PROTEIN}", "--template=missing.pdb:A"], error="nucleo1 takes no template")
-        self.export(flags=[f"--sequence={PROTEIN}", "--template-search-chains=0"], error="nucleo1 takes no template")
+    def test_no_protein_template_and_nothing_unasked(self):
+        plain = self.export([dict(rna=dict(id="A", sequence=HAIRPIN, unpairedMsa=""))])
+        self.assertEqual(plain["template.passes"], 0.0)             # (the AF3 template stack never runs)
+        for key in ("batch.contactMap", "batch.contactMapMask", "batch.rnaTemplates"):
+            self.assertNotIn(key, plain)                            # unconditioned: the trunk skips both modules
+        self.export(flags=[f"--sequence={PROTEIN}", "--template-search-chains=0"], error="nucleo1 takes RNA templates alone")
 
         hits = []
 
@@ -153,18 +155,28 @@ class Nucleo1Test(unittest.TestCase):
         self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(timeout=5)))
         msa_server = f"--msa-server=http://127.0.0.1:{server.server_address[1]}"
 
-        # Every template route must refuse BEFORE curl touches --msa-server (0 HTTP hits).
-        self.export(flags=[f"--sequence={PROTEIN}", "--search-templates", msa_server], error="nucleo1 takes no template")
+        # Every protein/searched template route AND invalid --template must refuse BEFORE curl touches --msa-server (0 HTTP hits).
+        self.export(flags=[f"--sequence={PROTEIN}", "--search-templates", msa_server],
+                    error="nucleo1 takes RNA templates alone")
         self.export(flags=[f"--sequence={PROTEIN}", "--search", "--template-search-chains=0", msa_server],
-                    error="nucleo1 takes no template")
+                    error="nucleo1 takes RNA templates alone")
         self.export(flags=[f"--sequence={PROTEIN}", "--search", "--template=missing.pdb:A", msa_server],
-                    error="nucleo1 takes no template")
+                    error="cannot read missing.pdb")
+        prot_only_pdb = self.root / "prot_only.pdb"
+        prot_only_pdb.write_text("ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00  0.00           C\nEND\n")
+        self.export(flags=[f"--sequence={PROTEIN}:{HAIRPIN}", "--kinds=protein,rna", "--search",
+                           f"--template={prot_only_pdb}", msa_server],
+                    error="no RNA chains with C1' atoms found in template")
+        rna_pdb = self.root / "rna_ok.pdb"
+        rna_pdb.write_text("ATOM      1  C1'   G A   1       0.000   0.000   0.000  1.00  0.00           C\nEND\n")
+        self.export(flags=[f"--sequence={PROTEIN}", "--search", f"--template={rna_pdb}", msa_server],
+                    error="query has no RNA chains")
         self.export([dict(protein=dict(id="A", sequence=PROTEIN,
                                        templates=[dict(mmcif="data_t\n#", queryIndices=[], templateIndices=[])]))],
-                    flags=["--search", msa_server], error="nucleo1 takes no template")
+                    flags=["--search", msa_server], error="nucleo1 takes RNA templates alone")
         self.export_raw_job([dict(name="srv_tpl", sequences=[
             dict(proteinChain=dict(sequence=PROTEIN, count=1, useStructureTemplate=True)),
-        ])], flags=["--search", msa_server], error="nucleo1 takes no template")
+        ])], flags=["--search", msa_server], error="nucleo1 takes RNA templates alone")
         self.assertEqual(hits, [], f"template refusal must happen before MMseqs2 search, saw {hits}")
 
         # AlphaFold Server job with useStructureTemplate: false (no search) succeeds.
@@ -181,7 +193,7 @@ class Nucleo1Test(unittest.TestCase):
         self.assertEqual(searched_ok["template.passes"], 0.0)
         self.assertEqual(int(searched_ok["batch.sequences"]), 3)
         self.export(flags=[f"--sequence={PROTEIN}", f"--searched={searched_dir}", "--search-templates"],
-                    error="nucleo1 takes no template")
+                    error="nucleo1 takes RNA templates alone")
         self.assertEqual(hits, [])
 
         # Non-vacuous check: plain --search (no templates) DOES reach the local stub server.

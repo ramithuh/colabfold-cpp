@@ -207,6 +207,9 @@ inline void chai1ConstraintFeatures(const ConstraintTokens& t, const std::vector
 // applyConstraints' checks, for a family that reads them; a family that reads neither refuses the job
 inline void checkConstraints(const std::vector<Constraint>& cs, const std::string& family, const std::string& model) {
   if (cs.empty()) return;
+  if (family == "nucleo")
+    throw std::runtime_error(model + " takes a secondary structure and signed contacts, not pocket or distance constraints:"
+                             " --ss=, --contacts=, or the job's \"nucleo\" block");
   if (family != "boltz2" && family != "chai1")
     throw std::runtime_error(model + " was not trained with pocket or contact conditioning and cannot honour the job's"
                              " constraints; boltz2 and chai1 take pocket and contact constraints");

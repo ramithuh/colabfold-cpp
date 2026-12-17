@@ -162,12 +162,15 @@ int main() {
     assert(nuc.entityKey == 4 && hel.entityKey == 3);
     assert(nuc.dedupeSelfMsa == 0 && nuc.dropTerminalAtoms == 0 && nuc.mseResidue == 0);
     assert(!nuc.ligandResidueRestype && !nuc.templateBoltzOffsets);
-    bool sawTargetDnZero = false, sawProtenixDn = false;
+    assert(!nuc.noTemplateEmbedder && nuc.rnaTemplateEmbedder && nuc.contactMapModule && nuc.constraintFamily == "nucleo");
+    bool sawTargetDnZero = false, sawProtenixDn = false, sawRnaTpl = false, sawContactMap = false;
     for (const auto& [k, v] : dialectWalk(dialectRow("nucleo1"))) {
       if (k == "targetDnClass") { assert(v == "0"); sawTargetDnZero = true; }
       if (k == "protenixDnClass") sawProtenixDn = true;
+      if (k == "rnaTemplateEmbedder") { assert(v == "1"); sawRnaTpl = true; }
+      if (k == "contactMapModule") { assert(v == "1"); sawContactMap = true; }
     }
-    assert(sawTargetDnZero && !sawProtenixDn);
+    assert(sawTargetDnZero && !sawProtenixDn && sawRnaTpl && sawContactMap);
   }
 
   std::cout << "nucleo1_msa_test: PASS\n";

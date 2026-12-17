@@ -65,7 +65,7 @@ struct FamilyFlags {             // (dialect.h familyFlagsOf: each field from it
   bool templateAltlocFirst;         // boltz2, rf3: a template residue's first altloc
   bool templateBoltzOffsets;        // boltz2: a template aligned as Boltz-2 aligns it, each optimal local alignment's offset
                                     // over every residue the chains share (templates.h boltzTemplateMap)
-  std::string constraintFamily;     // constraints.h: "boltz2", "chai1", or "" for a family trained on neither
+  std::string constraintFamily;     // constraints.h: "boltz2", "chai1", "nucleo" (nucleo_cond.h), or "" for a family trained on none
   bool protenixConformers;          // protenix2, mol1, opendde: standard residues on Protenix's CCD-cache conformers
   bool boltz2ConformerSets;         // boltz2: each residue's conformer drawn from Boltz-2's ten stored (the fold's seed)
   bool intellifold2Conformers;      // intellifold2: standard residues on its CCD cache's Computed conformer, uncentred
@@ -75,7 +75,9 @@ struct FamilyFlags {             // (dialect.h familyFlagsOf: each field from it
   bool msaFree;                     // helico: no MSA module, and the profile and deletion mean zero (no alignment signal)
   bool ccdIdealConformers;          // helico: standard residues on the CCD's ideal coordinates (the dictionary's own)
   bool nucleicUnknownRepC1;         // nucleo1: an unknown nucleotide's (N, DN: no base) representative atom its C1'
-  bool noTemplateEmbedder;          // nucleo1: its bundle carries no template embedder - no slot is built, a template refused
+  bool noTemplateEmbedder;          // a model whose bundle carries no template embedder at all - no slot is built, every template refused
+  bool rnaTemplateEmbedder;         // nucleo1: C1' template slots through its RnaTemplateEmbedder (nucleo_cond.h), no protein template embedder
+  bool contactMapModule;            // nucleo1: a signed contact map through its ContactMapModule (nucleo_cond.h)
   bool templateResolvedOnly;        // all but alphafold3: a template residue unresolved in the structure is a gap (AF3 reads
                                     // the chain's whole sequence, so an unresolved residue keeps its restype)
   bool templateUncoveredChainGap;   // all but alphafold3, intellifold2: a chain a template slot does not cover keeps the gap

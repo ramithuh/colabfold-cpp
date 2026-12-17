@@ -128,6 +128,8 @@ inline const std::vector<DialectKey>& dialectKeys() {
     {"nucleicUnknownRepC1",                {"false",      "false",         "false",    "false",        "false",        "false",      "false",           "false",           "false"}},
     {"rnaPtm",                             {"false",      "false",         "false",    "false",        "false",        "false",      "false",           "false",           "false"}},
     {"noTemplateEmbedder",                 {"false",      "false",         "false",    "false",        "false",        "false",      "false",           "false",           "false"}},
+    {"rnaTemplateEmbedder",                {"false",      "false",         "false",    "false",        "false",        "false",      "false",           "false",           "false"}},
+    {"contactMapModule",                   {"false",      "false",         "false",    "false",        "false",        "false",      "false",           "false",           "false"}},
     {"templateResolvedOnly",               {"false",      "true",          "true",     "true",         "true",         "true",       "true",            "true",            "true"}},
     {"templateUncoveredChainGap",          {"false",      "true",          "true",     "false",        "true",         "true",       "true",            "true",            "true"}},
     {"protenixTemplateSlots",              {"false",      "false",         "false",    "false",        "false",        "false",      "true",            "true",            "true"}},

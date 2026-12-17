@@ -215,9 +215,11 @@ inline void embedderWeights(Walk& w, const std::string& p) {
 
 inline void templateWeights(Walk& w, const std::string& p, const Dialect& d) {
   bool hasFused = w.S.has(TEMPLATE + "/a_proj/weights");
-  // nucleo1: no template embedder in the bundle, and none walked (af3_export.h builds no slot, the trunk runs no stack)
-  if (const bool has = hasFused || w.S.has(TEMPLATE_SINGLE + "/query_embedding_norm/scale"); d.is("noTemplateEmbedder") || !has) {
-    if (d.is("noTemplateEmbedder") == has)
+  // noTemplateEmbedder / rnaTemplateEmbedder (nucleo1): no protein template embedder in the bundle (nucleo1's
+  // RnaTemplateEmbedder is walked by nucleoWeights instead)
+  const bool noProteinTemplate = d.is("noTemplateEmbedder") || d.is("rnaTemplateEmbedder");
+  if (const bool has = hasFused || w.S.has(TEMPLATE_SINGLE + "/query_embedding_norm/scale"); noProteinTemplate || !has) {
+    if (noProteinTemplate == has)
       throw std::runtime_error(std::string("this bundle ") + (has ? "carries" : "does not carry") + " a template embedder and its dialect says otherwise");
     return;
   }
@@ -365,6 +367,42 @@ inline void affinityWeights(Walk& w, const std::string& p) {
   affinityModuleWeights(w, p + ".m2", "diffuser/affinity2/affinity_module2", AFFINITY_STACK2);
 }
 
+// nucleo1's two conditioning modules, each walked when the bundle carries it (the unconditioned bundle carries
+// neither, and the trunk then refuses a job that asks for one): the RnaTemplateEmbedder - two pair-track blocks over
+// z_init + z + the C1' distogram, linear_no_bias_s_row/s_col its own z_init - and the ContactMapModule, four whole
+// pairformer blocks over the pair and single streams
+inline void nucleoWeights(Walk& w, const Dialect& d) {
+  const std::string R = EVO + "/rna_template_embedding", C = EVO + "/contact_map_module";
+  const bool hasR = w.S.has(R + "/linear_d/weights"), hasC = w.S.has(C + "/lin_contact/weights");
+  if ((hasR && !d.is("rnaTemplateEmbedder")) || (hasC && !d.is("contactMapModule")))
+    throw std::runtime_error("this bundle carries Nucleo's conditioning modules and its dialect says otherwise");
+  if (hasR) {
+    const std::string p = "trunk.rnaTemplate", stack = R + "/__layer_stack_no_per_layer/rna_template_pairformer";
+    w.num(p + ".channels", w.S.dims(R + "/linear_d/weights")[1]);
+    w.num(p + ".bins", w.S.dims(R + "/linear_d/weights")[0]);
+    for (auto& [path, name] : std::vector<std::pair<std::string, std::string>>{
+           {"sRow", "linear_s_row/weights"}, {"sCol", "linear_s_col/weights"}, {"linearD", "linear_d/weights"}, {"linearDRaw", "linear_d_raw/weights"},
+           {"outputLayerNormScale", "output_layer_norm/scale"}, {"outputLayerNormOffset", "output_layer_norm/offset"},
+           {"outputLinear", "output_linear/weights"}})
+      w.whole(p + "." + path, R + "/" + name);
+    long long blocks = w.S.dims(stack + "/pair_transition/transition1/weights")[0];
+    w.num(p + ".blockCount", blocks);
+    for (long long b = 0; b < blocks; ++b) pairTrack(w, p + ".blocks." + std::to_string(b), stack, b);
+  }
+  if (hasC) {
+    const std::string p = "trunk.contactMap", stack = C + "/__layer_stack_no_per_layer/contact_pairformer";
+    for (auto& [path, name] : std::vector<std::pair<std::string, std::string>>{
+           {"linContact", "lin_contact/weights"}, {"lnZInScale", "ln_z_in/scale"}, {"lnZInOffset", "ln_z_in/offset"}, {"linZIn", "lin_z_in/weights"},
+           {"linS1", "lin_s1/weights"}, {"linS2", "lin_s2/weights"}, {"lnSScale", "ln_s/scale"}, {"lnSOffset", "ln_s/offset"},
+           {"lnZOutScale", "ln_z_out/scale"}, {"lnZOutOffset", "ln_z_out/offset"}, {"finalZ", "final_z/weights"},
+           {"lnSOutScale", "ln_s_out/scale"}, {"lnSOutOffset", "ln_s_out/offset"}, {"finalS", "final_s/weights"}})
+      w.whole(p + "." + path, C + "/" + name);
+    long long blocks = w.S.dims(stack + "/single_attention_q_projection/bias")[0];
+    w.num(p + ".blockCount", blocks);
+    for (long long b = 0; b < blocks; ++b) pairformerBlockWeights(w, p + ".blocks." + std::to_string(b), b, stack);
+  }
+}
+
 inline void distogramWeights(Walk& w, const std::string& p, const Dialect& d) {
   std::string name = "diffuser/distogram_head/half_logits/weights", biasName = "diffuser/distogram_head/half_logits/bias";
   const auto& shape = w.S.dims(name);
@@ -412,6 +450,7 @@ inline void trunkWeights(Walk& w, const Dialect& d, bool& dialectWritten) {
     w.whole("trunk.trunkPairOut", EVO + "/trunk_pair_out/weights");
   }
   for (long long i = 0; i < pairformerBlocks; ++i) pairformerBlockWeights(w, "trunk.pairformerBlocks." + std::to_string(i), i, PF);
+  nucleoWeights(w, d);
   distogramWeights(w, "trunk.distogram", d);
 }
 

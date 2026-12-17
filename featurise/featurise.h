@@ -146,6 +146,7 @@ struct Batch {
   // (classes, as floats) and threshold, chai-1's two distance restraints (-1 where none); each tokens x tokens
   std::vector<float> contactConditioning, contactThreshold, tokenDistanceRestraint, tokenPairPocketRestraint;
   std::vector<float> contactState;                 // helico's contact map (helico_contacts.h): 0 unknown, 1 absent, 2 present
+  std::vector<float> contactMap, contactMapMask;   // nucleo1's signed contact map (nucleo_cond.h), empty when nothing is known
   std::vector<LigandSpan> ligandSpans; std::vector<ModifiedSpan> modifiedSpans;
   std::vector<int> residueOfToken; std::vector<float> chainOfResidue;
   std::vector<int> chiralKeys;                     // rf3's chiral plane-pair keys, dense slots four at a time (chiralKeysOf)
