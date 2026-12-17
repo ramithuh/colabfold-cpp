@@ -109,10 +109,15 @@ class Nucleo1Test(unittest.TestCase):
             self.assertEqual(nucleo["batch.tokenAtomsToPseudoBeta.indices"][token],
                              protenix["batch.tokenAtomsToPseudoBeta.indices"][token])
 
-    def test_no_template_slot_and_a_template_is_refused(self):
-        self.assertEqual(self.export([dict(rna=dict(id="A", sequence=HAIRPIN, unpairedMsa=""))])["template.passes"], 0.0)
-        self.export(flags=[f"--sequence={PROTEIN}", "--template=missing.pdb:A"], error="nucleo1 takes no template")
-        self.export(flags=[f"--sequence={PROTEIN}", "--search-templates"], error="nucleo1 takes no template")
+    def test_no_protein_template_and_nothing_unasked(self):
+        plain = self.export([dict(rna=dict(id="A", sequence=HAIRPIN, unpairedMsa=""))])
+        self.assertEqual(plain["template.passes"], 0.0)             # (the AF3 template stack never runs)
+        for key in ("batch.contactMap", "batch.contactMapMask", "batch.rnaTemplates"):
+            self.assertNotIn(key, plain)                            # unconditioned: the trunk skips both modules
+        self.export(flags=[f"--sequence={PROTEIN}", "--search-templates"], error="nucleo1 takes RNA templates alone")
+        chain = dict(id="A", sequence=PROTEIN, unpairedMsa="", pairedMsa="",
+                     templates=[dict(mmcif="data_T\n_atom_site.id 1", queryIndices=[], templateIndices=[])])
+        self.export([dict(protein=chain)], error="nucleo1 takes RNA templates alone")
 
 
 if __name__ == "__main__":

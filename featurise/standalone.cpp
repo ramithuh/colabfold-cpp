@@ -138,8 +138,9 @@ MODELS (--model=)
                  as a service for others needs prior notice to Aureka (ai@aureka.com)
   helico         Helico (Open-Athena, Apache-2.0): Protenix v1 conditioned on a residue contact map instead of an
                  alignment (--contacts=); takes no alignment and no template
-  nucleo1        Nucleo (nucleo_post_casp, Apache-2.0): Protenix v1 retrained for RNA, unconditioned; takes an RNA
-                 chain's alignment, no template, and reports ptm_rna. Not published as a blob yet: --weights=<dir>
+  nucleo1        Nucleo (nucleo_post_casp, Apache-2.0): Protenix v1 retrained for RNA; takes an RNA chain's
+                 alignment, a secondary structure (--ss=), signed contacts (--contacts=) and RNA templates
+                 (--template=), and reports ptm_rna. Not published as a blob yet: --weights=<dir>
 
 INPUT
   --job=<job.json|input.cif>
@@ -159,6 +160,10 @@ INPUT
   --ccd-dir=<dir>          where components fetched from the RCSB are cached (default ~/.cache/localfold/ccd)
   --contacts=<file>        --model=helico's contact map: cf-mfold's contacts.json (its top L pairs) or text, a pair
                            a line, `i j` or `A:i B:j` [present|absent]; unlisted pairs unknown, |i-j| < 6 dropped
+                           --model=nucleo1's signed contacts: a pair a line, `i j [weight]` or `A:i B:j [weight]`
+                           (weight > 0 in contact, the default; < 0 apart; 0 neither); unlisted pairs unknown
+  --ss=<dot-bracket>       --model=nucleo1's secondary structure: () [] {} <> Aa Bb pair (so a pseudoknot is
+                           written), . unpaired, ':' or '&' between the chains
   --contacts-top=N         take the first N pairs of --contacts (a contacts.json: L, the residues)
   --contacts=mfold         predict the map from the sequence with cf-mfold (MarinFold, 8 realisations) and fold with it;
                            --mfold-weights=<dir> names its weights, --mfold=<binary> the binary, --mfold-ensemble=K,
@@ -181,6 +186,9 @@ TEMPLATES (up to four slots)
                            separates slots:
                            --template=1brs.pdb:A@0+1brs.pdb:D@1
                            --template='a.pdb:A@0&b.pdb:A@1'
+                           --model=nucleo1 reads RNA templates instead, a C1' (or C1*) a residue:
+                           --template=<file>[:<chain>][@<query chain>][#<first>-<last>[+<first>-<last>]]
+                           (the residues a slot covers, numbered from 1), ',' separating up to four slots
   --no-span-chains         a '+'-joined slot's chains masked from each other, as '&' packs them (it speaks across
                            them by default: one structure's interface)
   --search-templates       each protein chain's best four hits from the MMseqs2 search
@@ -1034,8 +1042,8 @@ static int bioemu2(Run& run, int (*fold)(int, char**), const char* argv0) {
 static const std::set<std::string>& readsInput(const std::string& port) {
   static const std::set<std::string> AF3 = {"job", "sequence", "a3m", "paired-a3m", "search", "search-templates", "template",
                                             "template-search-chains", "kinds", "ligands", "smiles", "modify", "max-msa", "no-span-chains", "ccd",
-                                            "contacts", "contacts-top", "mfold", "mfold-weights", "mfold-ensemble", "mfold-out",
-                                            "max-template-date", "prepared"};   // (contacts: helico's alone - af3_export.h refuses the rest)
+                                            "contacts", "contacts-top", "mfold", "mfold-weights", "mfold-ensemble", "mfold-out", "ss",
+                                            "max-template-date", "prepared"};   // (contacts: helico's and nucleo1's, ss: nucleo1's - af3_export.h refuses the rest)
   static const std::set<std::string> AF2 = {"job", "sequence", "a3m", "paired-a3m", "search", "template", "template-search-chains",
                                             "max-msa", "max-extra", "msa-mask", "template-pad", "ccd", "max-template-date", "prepared"};
   static const std::set<std::string> EF2 = {"job", "sequence", "a3m", "kinds", "ligands", "smiles", "modify", "ccd", "max-msa", "prepared"};

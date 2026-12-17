@@ -10,6 +10,13 @@ as a git submodule at `cpp/`, pinned to a commit of this repository.
   from its colabfold-js submodule).
 - `featurise/chem.h`, `canon_rank.h` - SMILES parsing, distance-geometry conformers and RDKit's canonical atom ranking,
   written without RDKit and gated against it.
+- `featurise/nucleo_cond.h` - Nucleo's conditioning (`--family=nucleo1`): `--ss=<dot-bracket>` and `--contacts=<file>`
+  (`i j [weight]`, signed) into the signed contact map `batch.contactMap` / `contactMapMask`, and
+  `--template=<file>[:<chain>][@<query chain>][#lo-hi]` into up to four RNA template slots of C1' distances
+  (`batch.rnaTemplate.<k>.distance` / `.bin`); or the job's `"nucleo": {"secondaryStructure", "contacts",
+  "contactMatrix", "templates"}` block. The twin of colabfold-js's `constraints.js` (`parseDotBracket`,
+  `nucleoFeatures`) and `rna-template.js`, refusal for refusal; neither feature is exported unless asked for.
+  `python3 featurise/nucleo_cond_test.py` holds it without weights.
 - `rfd4p/` - RFdiffusion-style design inputs; `af3/`, `bioemu2/` - host sources shared by the ports' builds.
 
 The featuriser's tables are this repository's, and data flows downstream only (af3-any-model, then the native ports,

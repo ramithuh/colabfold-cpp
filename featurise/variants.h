@@ -31,9 +31,11 @@
 //               unpaired ones, and only where nothing is paired across chains
 //               (msa_featurizer.py merge_single_protein_paired_msa). N and DN, which have no base, are represented
 //               by C1' (nucleicUnknownRepC1). Its summary adds ptm_rna, the pTM over RNA tokens at US-align's RNA
-//               d0 (rnaPtm; ptm.h d0Rna). The bundle is the UNCONDITIONED model: its RnaTemplateEmbedder returns
-//               zero with no template (empty_returns_zero) and its ContactMapModule is skipped with no map, so
-//               neither is carried, no template slot is built and a template is refused (noTemplateEmbedder)
+//               d0 (rnaPtm; ptm.h d0Rna). Its two conditioning modules (nucleo_cond.h) are walked
+//               when the bundle carries them and are exact no-ops with no input: the RnaTemplateEmbedder
+//               (rnaTemplateEmbedder: up to four slots of C1' coordinates, in place of the protein template embedder,
+//               which the bundle has none of) and the ContactMapModule (contactMapModule: a signed contact map from
+//               a dot-bracket secondary structure or listed pairs; constraintFamily nucleo)
 // (included by dialect.h inside namespace lf)
 
 struct FamilyVariant {
@@ -49,7 +51,7 @@ inline const std::vector<FamilyVariant>& familyVariants() {
                               {"recycleMcDropout", "null"}, {"recycleMcDropoutOdds", "null"}}},
       {"nucleo1", "protenix2", {{"pairInitFromSingle", "true"}, {"recycleMcDropout", "null"}, {"recycleMcDropoutOdds", "null"},
                                 {"entityKey", "s:chain"}, {"familyMsa", "s:nucleo"}, {"nucleicUnknownRepC1", "true"}, {"rnaPtm", "true"},
-                                {"noTemplateEmbedder", "true"}}},
+                                {"rnaTemplateEmbedder", "true"}, {"contactMapModule", "true"}, {"constraintFamily", "s:nucleo"}}},
   };
   return v;
 }
