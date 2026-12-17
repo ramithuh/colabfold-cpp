@@ -136,12 +136,12 @@ inline std::vector<std::string> chaiSplitMerged(const std::string& text, const s
       if ((ch >= 'A' && ch <= 'Z') || ch == '-') {
         while (chain + 1 < lengths.size() && column >= lengths[chain]) { ++chain; column = 0; }
         piece[chain] += pending; pending.clear(); piece[chain] += ch; ++column;
-      } else if (ch >= 'a' && ch <= 'z') pending += ch;
+      } else if ((ch >= 'a' && ch <= 'z') || ch == '.') pending += ch;
     }
     if (!piece.empty()) piece.back() += pending;
     for (size_t k = 0; k < lengths.size(); ++k) {
       bool gaps = true;
-      for (char ch : piece[k]) if (ch != '-' && !(ch >= 'a' && ch <= 'z')) gaps = false;
+      for (char ch : piece[k]) if (ch != '-' && !(ch >= 'a' && ch <= 'z') && ch != '.') gaps = false;
       if (r > 0 && gaps && !keepGapRows) continue;
       out[k] += ">" + chaiChainHeader(recs[r].first, chainIds[k]) + "\n" + piece[k] + "\n";
     }

@@ -72,6 +72,7 @@ inline A3m parseA3m(const std::string& text, bool anyLetter = false) {
     for (size_t i = 0; i < r.size(); ++i) {
       unsigned char c = (unsigned char)r[i];
       if (c >= 'a' && c <= 'z') { ++insertions; continue; }
+      if (c == '.') continue;   // Stockholm/Infernal insertion-column gap marker
       if (!anyLetter) {   // a3m.js AMBIGUOUS: B, Z to the acid, U to cysteine, J, O to unknown (AF2's and AF3's maps)
         unsigned char to = c == 'B' ? 'D' : c == 'Z' ? 'E' : c == 'U' ? 'C' : (c == 'J' || c == 'O') ? 'X' : 0;
         if (to) { c = to; a.raw[row][i] = (char)to; }
@@ -97,16 +98,20 @@ inline A3m parseA3m(const std::string& text, bool anyLetter = false) {
   return a;
 }
 
-inline void validateA3mQuery(const std::string& text, const std::string& query, bool anyLetter = false) {
+inline bool a3mQueryMatches(const std::string& text, const std::string& query, bool anyLetter = false) {
   const auto parsed = parseA3m(text, anyLetter);
   // Use the same ambiguity normalization as the consuming parser; RNA U must stay U.
-  if (parsed.sequences[0] != parseA3m(">query\n" + query + "\n", anyLetter).sequences[0])
+  return parsed.sequences[0] == parseA3m(">query\n" + query + "\n", anyLetter).sequences[0];
+}
+
+inline void validateA3mQuery(const std::string& text, const std::string& query, bool anyLetter = false) {
+  if (!a3mQueryMatches(text, query, anyLetter))
     throw std::runtime_error("MSA query is not its sequence");
 }
 
-// A trailing insertion would count toward the next chain's first column.
+// A trailing insertion (or Stockholm insertion-column gap '.') would count toward the next chain's first column.
 inline void trimTrailingInsertions(std::string& row) {
-  while (!row.empty() && row.back() >= 'a' && row.back() <= 'z') row.pop_back();
+  while (!row.empty() && ((row.back() >= 'a' && row.back() <= 'z') || row.back() == '.')) row.pop_back();
 }
 
 // mergeRowAlignedChainA3ms: each chain's rows side by side, row k beside row k, a short one padded with gaps

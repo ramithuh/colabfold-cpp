@@ -53,7 +53,7 @@ inline const std::vector<FamilyVariant>& familyVariants() {
                               {"recycleMcDropout", "null"}, {"recycleMcDropoutOdds", "null"},
                               {"mseResidue", "null"}}},   // (Helico's MSE is not read against its featuriser: refused, as before)
       {"nucleo1", "protenix2", {{"pairInitFromSingle", "true"}, {"recycleMcDropout", "null"}, {"recycleMcDropoutOdds", "null"},
-                                {"targetDnClass", "false"}, {"entityKey", "s:chain"}, {"familyMsa", "s:nucleo"},
+                                {"targetDnClass", "false"}, {"entityKey", "s:chain"}, {"familyMsa", "s:nucleo"}, {"protenixUnpairedMsa", "false"},
                                 {"nucleicUnknownRepC1", "true"}, {"rnaPtm", "true"}, {"noTemplateEmbedder", "true"}}},
   };
   return v;
