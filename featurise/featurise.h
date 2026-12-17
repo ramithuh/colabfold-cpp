@@ -88,7 +88,9 @@ struct FeaturiseOptions {
   bool bondedLigandLeavingAll = false;            // esmfold2: a CCD ligand named by any declared bond drops every leaving atom
   bool declaredBondLeavingAtoms = false;          // opendde, protenix: the leaving group at each declared bond dropped   // opendde, protenix: each conformer moved by U(-1, 1)
   bool keepLigandLeavingAtoms = false;            // boltz2, intellifold2, chai1: a glycan ligand keeps its O1 (glycanO1Leaving)
-  int entityKey = 2;                              // what one entity's chains share: 0 their letters, 1 their kind too, 2 their modifications too, 3 Helico
+  int entityKey = 2;                              // what one entity's chains share: 0 their letters, 1 their kind too, 2 their modifications too,
+                                                  // 3 Helico, 4 nothing (nucleo1: a chain an entity)
+  bool nucleicUnknownRepC1 = false;               // nucleo1: an unknown nucleotide's representative atom its C1'
   bool dnaGapMsa = false;                         // openbind0: a DNA chain gap in every MSA row, DNA and ligand profiles zero
   bool modifiedLeavingAtEnds = false;             // openbind0: a modified residue's CCD leaving atoms at the chain ends too
   bool modifiedNucleotideKeepsOp3 = false;        // intellifold2, chai1: a modified nucleotide keeps its OP3 mid-chain
@@ -777,6 +779,7 @@ inline Batch featuriseProtein(const std::string& sequence, const FeaturiseOption
           nearMatch = false;   // Helico's sequence API cannot represent modifications. Keep their exact identity.
         } else key += chains[c][w];
       }
+      if (o.entityKey == 4) key = "#" + std::to_string(c);   // (nucleo1: every polymer chain its own entity)
       int entity = -1;
       for (size_t k = 0; k < entityKeys.size(); ++k) {
         if (entityKeys[k] == key || (nearMatch && !proteinReps[k].empty() && helicoSameEntity(proteinReps[k], chains[c]))) {
@@ -849,6 +852,8 @@ inline Batch featuriseProtein(const std::string& sequence, const FeaturiseOption
         if (!beta) for (auto& a : *atoms) if (std::string(a.name) == "CA") { beta = &a; break; }
       } else {
         for (auto& a : *atoms) if (std::string(a.name) == (purine ? "C4" : "C2")) { beta = &a; break; }
+        // (nucleo1: N and DN, which have no base, on their C1' - Nucleo's distogram_rep_atom_mask)
+        if (!beta && o.nucleicUnknownRepC1) for (auto& a : *atoms) if (std::string(a.name) == "C1'") { beta = &a; break; }
       }
       if (beta) pseudoBetaSlot[token] = beta->slot;
       else if (!atoms->empty() && !(R.kind != "protein" && number == 1 && (o.terminalAtoms == 1 || o.terminalAtoms == 3)))
