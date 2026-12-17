@@ -21,6 +21,10 @@ namespace ptm {
 
 // TM-score's d0 for a token count (clipped at 19, as AF3's - below 15 it is undefined)
 inline double d0(int tokens) { return 1.24 * std::cbrt(std::max(tokens, 19) - 15.0) - 1.8; }
+// ...and US-align's for RNA (its -mol RNA), over the RNA tokens: Nucleo's ptm_rna (sample_confidence.py)
+inline double d0Rna(int tokens) {
+  return tokens < 12 ? 0.3 : tokens < 16 ? 0.4 : tokens < 20 ? 0.5 : tokens < 24 ? 0.6 : tokens < 30 ? 0.7 : 0.6 * std::sqrt(tokens - 0.5) - 2.5;
+}
 
 // the chains of a fold: their ids sorted, each token's dense index among them (-1: no chain, or not live), and how many
 // tokens each holds - counted over `countOf`/`countLive` where d0 counts other tokens than the ones indexed (OpenDDE:

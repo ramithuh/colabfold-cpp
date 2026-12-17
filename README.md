@@ -4,7 +4,7 @@ The host C++ shared by the native ports, colabfold-cuda (NVIDIA) and colabfold-m
 as a git submodule at `cpp/`, pinned to a commit of this repository.
 
 - `featurise/` - the featurisers: a job JSON in, each port's input out, for AlphaFold 3 and the models built on it
-  (Boltz-2, Chai-1, IntelliFold-2, Mol-1, OpenBind-0, OpenDDE, Protenix-2, RoseTTAFold3), AlphaFold 2, ESMFold2 and
+  (Boltz-2, Chai-1, IntelliFold-2, Mol-1, Nucleo, OpenBind-0, OpenDDE, Protenix-2, RoseTTAFold3), AlphaFold 2, ESMFold2 and
   BioEmu2, plus the weight fetcher and the MMseqs2 search client. Each featuriser is held to its model's own genuine
   featuriser, and byte for byte to LocalFold's JavaScript twin (`js/shared/` in sokrypton/localfold,
   from its colabfold-js submodule).

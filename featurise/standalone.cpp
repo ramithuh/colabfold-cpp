@@ -138,6 +138,8 @@ MODELS (--model=)
                  as a service for others needs prior notice to Aureka (ai@aureka.com)
   helico         Helico (Open-Athena, Apache-2.0): Protenix v1 conditioned on a residue contact map instead of an
                  alignment (--contacts=); takes no alignment and no template
+  nucleo1        Nucleo (nucleo_post_casp, Apache-2.0): Protenix v1 retrained for RNA, unconditioned; takes an RNA
+                 chain's alignment, no template, and reports ptm_rna. Not published as a blob yet: --weights=<dir>
 
 INPUT
   --job=<job.json|input.cif>
@@ -205,7 +207,7 @@ FOLD
                            3's own, which leaves a chain with few homologs beside deep ones out of most passes
   --defaults               the model's own package's run settings where unset (run_defaults.h, every model):
                            AlphaFold 3 10 recycles and 5 samples, Boltz-2 3 and 1, Chai-1 3 passes and 5 with its
-                           second-order sampler, Protenix-2, OpenDDE(-v2), Helico and RoseTTAFold3 10 passes and 5,
+                           second-order sampler, Protenix-2, OpenDDE(-v2), Helico, Nucleo and RoseTTAFold3 10 passes and 5,
                            Mol-1 20 passes, IntelliFold-2 11, OpenBind-0 4 (5 samples), all 200 steps but
                            RoseTTAFold3's 50; ESMFold2 21 passes and 200 steps
   --frames=<dir>           each intermediate result as it lands: contacts-PP-of-NN.u8 after every trunk

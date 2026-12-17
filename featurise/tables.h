@@ -27,7 +27,7 @@ struct FamilyFlags {             // (dialect.h familyFlagsOf: each field from it
   bool atomizedUnknownMsa;
   int atomizedBackboneBonds;        // 0 none, 1 to every neighbour (rf3), 2 "both": between two atomised residues alone (openbind0)
   bool modifiedAsOneToken, chaiMsaFeatures;
-  int entityKey;                    // what one entity's chains share: 0 "letters", 1 their "kind" too, 2 "residues" (modifications too)
+  int entityKey;                    // what one entity's chains share: 0 "letters", 1 their "kind" too, 2 "residues" (modifications too), 3 "chain" (none)
   int fusedDistogramBins, fusedRestypes;   // fusedTemplateLayout, 0 when absent
   bool boltz2TemplateFeatures, rosettafold3TemplateFeatures, templateFeatureMeanOnePass;
   int emptyTemplateAatype;          // -1 when absent
@@ -70,6 +70,8 @@ struct FamilyFlags {             // (dialect.h familyFlagsOf: each field from it
   bool unknownMasked;               // opendde_v2: an unknown polymer residue a masked position - no MSA or template identity
   bool msaFree;                     // helico: no MSA module, and the profile and deletion mean zero (no alignment signal)
   bool ccdIdealConformers;          // helico: standard residues on the CCD's ideal coordinates (the dictionary's own)
+  bool nucleicUnknownRepC1;         // nucleo1: an unknown nucleotide's (N, DN: no base) representative atom its C1'
+  bool noTemplateEmbedder;          // nucleo1: its bundle carries no template embedder - no slot is built, a template refused
   bool templateResolvedOnly;        // all but alphafold3: a template residue unresolved in the structure is a gap (AF3 reads
                                     // the chain's whole sequence, so an unresolved residue keeps its restype)
   bool templateUncoveredChainGap;   // all but alphafold3, intellifold2: a chain a template slot does not cover keeps the gap
@@ -77,7 +79,7 @@ struct FamilyFlags {             // (dialect.h familyFlagsOf: each field from it
   bool protenixTemplateSlots;       // protenix2, mol1, opendde: each chain's templates padded to the slot count before chains join
   bool rdkitCcdBonds;               // boltz2: the dictionary's bonds typed by RDKit's aromaticity
   bool ccdRestype;                  // protenix2, mol1, opendde: a component's restype from its own CCD type and letter
-  std::string familyMsa;            // the family's own MSA rows: "boltz2", "intellifold2", "rosettafold3", "protenix", or ""
+  std::string familyMsa;            // the family's own MSA rows: "boltz2", "intellifold2", "rosettafold3", "protenix", "nucleo", or ""
 };
 // shared/af3/featurise/boltz2-conformers.js: a residue's stored atoms in Boltz-2's raw frame
 struct RawAtom { const char* name; double x, y, z; };

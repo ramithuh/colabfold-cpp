@@ -12,6 +12,11 @@
 //   crop: paired to 8,192, unpaired to 16,384 less the paired; stacked side by side, row k beside row k; the paired rows
 //     first. A non-protein chain's rows that are all gap in its columns read its query
 // Its codes are mapped to AlphaFold 3's (gap 21; RNA 22-25; both nucleic unknowns 30); the profile likewise.
+//
+// Nucleo's (`nucleo`: nucleo/data/msa/msa_featurizer.py, Protenix's with two changes) reads an alignment when an RNA
+// chain alone has one, and has no msa_pair_as_unpair: a protein chain's paired rows go AFTER its unpaired ones, and only
+// where no pairing applies (merge_single_protein_paired_msa; its paired_msa_misfit, a paired block that does not fit the
+// query, is refused before this: msa.h).
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -93,12 +98,13 @@ inline PxFeat pxFeaturize(const PxMsa& m, const std::string& kind) {
 
 struct PxChain { std::string sequence, kind, paired, unpaired; };
 
-// replaces the batch's MSA with Protenix's; `chains` one per fold chain (polymer chains in order). False, the batch
-// untouched, when no protein chain has an alignment
-inline bool applyProtenixMsa(Batch& b, const std::vector<PxChain>& chains) {
+// replaces the batch's MSA with Protenix's (`nucleo`: Nucleo's); `chains` one per fold chain (polymer chains in order).
+// False, the batch untouched, when no protein chain (nucleo: nor RNA chain) has an alignment
+inline bool applyProtenixMsa(Batch& b, const std::vector<PxChain>& chains, bool nucleo = false) {
   const int T = b.tokens, C = (int)chains.size();
   bool any = false;
-  for (auto& c : chains) if (c.kind == "protein" && (pxParse(c.unpaired).seqs.size() > 1 || pxParse(c.paired).seqs.size() > 1)) any = true;
+  for (auto& c : chains)
+    if ((c.kind == "protein" || (nucleo && c.kind == "rna")) && (pxParse(c.unpaired).seqs.size() > 1 || pxParse(c.paired).seqs.size() > 1)) any = true;
   if (!any) return false;
   std::set<std::string> uniqueProteins;
   for (auto& c : chains) if (c.kind == "protein") uniqueProteins.insert(c.sequence);
@@ -112,8 +118,12 @@ inline bool applyProtenixMsa(Batch& b, const std::vector<PxChain>& chains) {
     const bool polymer = ch.kind == "protein" || ch.kind == "rna" || ch.kind == "dna";
     const bool skip = !polymer || (int)ch.sequence.size() <= 4;
     std::string u = ch.unpaired, p = ch.paired;
-    if (ch.kind == "protein" && !p.empty()) {                    // msa_pair_as_unpair
+    if (!nucleo && ch.kind == "protein" && !p.empty()) {         // msa_pair_as_unpair
       PxMsa joined = pxDedup(pxParse(p + (p.back() == '\n' ? "" : "\n") + u));
+      u.clear();
+      for (size_t i = 0; i < joined.seqs.size(); ++i) u += ">" + joined.descs[i] + "\n" + joined.seqs[i] + "\n";
+    } else if (nucleo && !needPairing && !skip && ch.kind == "protein" && !p.empty()) {
+      PxMsa joined = pxDedup(pxParse(u + (u.empty() || u.back() == '\n' ? "" : "\n") + p));   // merge_single_protein_paired_msa
       u.clear();
       for (size_t i = 0; i < joined.seqs.size(); ++i) u += ">" + joined.descs[i] + "\n" + joined.seqs[i] + "\n";
     }

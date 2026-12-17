@@ -22,6 +22,18 @@
 //               Helico's trunk loop none (model.eval(); model/helico.py predict) - inherited, it cost those seeds 3.5
 //               pLDDT. No alignment and no template either (af3_export.h refuses both): Helico's template embedder
 //               only ever builds Protenix's four empty slots (model/template.py)
+//   nucleo1     Nucleo (nucleo_post_casp v1.0.3, Apache-2.0): Protenix v1.0.0's network - c_s 384, c_z 128, c_m 64 -
+//               retrained for RNA. z_init is read off s_init (pairInitFromSingle: linear_no_bias_zinit1/2 take
+//               s_init, as OpenDDE's do), no MC dropout on the recycled pair, and every polymer chain is its own
+//               entity (entityKey chain: two copies of one RNA are entities 0 and 1; ligands group as before).
+//               Its MSA is Protenix's but for two things (familyMsa nucleo, protenix_pool.h): an RNA chain's
+//               alignment alone is read (Protenix wants a protein's), and paired rows go AFTER a protein chain's
+//               unpaired ones, and only where nothing is paired across chains
+//               (msa_featurizer.py merge_single_protein_paired_msa). N and DN, which have no base, are represented
+//               by C1' (nucleicUnknownRepC1). Its summary adds ptm_rna, the pTM over RNA tokens at US-align's RNA
+//               d0 (rnaPtm; ptm.h d0Rna). The bundle is the UNCONDITIONED model: its RnaTemplateEmbedder returns
+//               zero with no template (empty_returns_zero) and its ContactMapModule is skipped with no map, so
+//               neither is carried, no template slot is built and a template is refused (noTemplateEmbedder)
 // (included by dialect.h inside namespace lf)
 
 struct FamilyVariant {
@@ -35,6 +47,9 @@ inline const std::vector<FamilyVariant>& familyVariants() {
       {"opendde_v2", "opendde", {{"emptyTemplateGapAll", "true"}, {"unknownMasked", "true"}, {"ccdUnknownResidue", "false"}}},
       {"helico", "protenix2", {{"msaFree", "true"}, {"protenixConformers", "false"}, {"translateConformers", "false"}, {"ccdIdealConformers", "true"},
                               {"recycleMcDropout", "null"}, {"recycleMcDropoutOdds", "null"}}},
+      {"nucleo1", "protenix2", {{"pairInitFromSingle", "true"}, {"recycleMcDropout", "null"}, {"recycleMcDropoutOdds", "null"},
+                                {"entityKey", "s:chain"}, {"familyMsa", "s:nucleo"}, {"nucleicUnknownRepC1", "true"}, {"rnaPtm", "true"},
+                                {"noTemplateEmbedder", "true"}}},
   };
   return v;
 }
