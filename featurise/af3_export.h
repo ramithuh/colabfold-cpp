@@ -997,6 +997,7 @@ inline Af3Export exportAf3(const Args& args) {
   o.atomizedElementNames = D.atomizedElementNames; o.atomizedUnknownRestype = D.atomizedUnknownRestype;
   o.atomizedUnknownMsa = D.atomizedUnknownMsa; o.atomizedBackboneBonds = D.atomizedBackboneBonds;
   o.modifiedAsOneToken = D.modifiedAsOneToken; o.entityKey = D.entityKey;
+  o.nucleicUnknownRepC1 = D.nucleicUnknownRepC1;
   o.terminalAtoms = D.dropTerminalAtoms == 1 ? 1 : D.dropTerminalAtoms == 2 ? 2 : 0;
   // AlphaFold 3's query-only alignment (alphafold3/model/features.py:510-572): every chain's unpaired MSA is its query,
   // and so is its "paired" one; a monomer or homomer keeps both (no deduplication without pairing), a heteromer pairs
@@ -1042,7 +1043,8 @@ inline Af3Export exportAf3(const Args& args) {
   }
   // Protenix-2, Mol-1 and OpenDDE: their own MSA rows, as genuine Protenix builds them (Mol-1's and OpenDDE's MSA code
   // is Protenix's, line for line) - species pairing, msa_pair_as_unpair (protenix_pool.h)
-  if (D.familyMsa == "protenix" && alignment.present) {
+  // Nucleo's is Protenix's with an RNA-only alignment read and its own paired merge (protenix_pool.h, `nucleo`)
+  if ((D.familyMsa == "protenix" || D.familyMsa == "nucleo") && alignment.present) {
     auto seqs = splitOn(sequence, ':');
     std::vector<int> lengths, ids;
     for (size_t c = 0; c < seqs.size(); ++c)
@@ -1072,7 +1074,7 @@ inline Af3Export exportAf3(const Args& args) {
     for (size_t c = 0; c < seqs.size(); ++c)
       chains.push_back({seqs[c], c < o.chainKinds.size() ? o.chainKinds[c] : "protein", c < P.size() ? P[c] : "",
                         c < U.size() ? U[c] : ""});
-    applyProtenixMsa(batch, chains);
+    applyProtenixMsa(batch, chains, D.familyMsa == "nucleo");
   }
   // RoseTTAFold3: its own MSA rows and residue_is_paired, as atomworks builds them (rf3_pool.h)
   if (D.familyMsa == "rosettafold3" && alignment.present) {
@@ -1216,7 +1218,14 @@ inline Af3Export exportAf3(const Args& args) {
     for (auto& list : jobTemplates) any = any || !list.empty();
     if (any) throw std::runtime_error("helico takes no template (its weights only ever saw empty slots); give it --contacts=");
   }
-  addTemplates(out, args, batch, D, chains, jobTemplates, haveJob ? &request : nullptr, found);
+  // nucleo1: the bundle has no template embedder (its RnaTemplateEmbedder, zero with no template, is not carried), so a
+  // template would be read by nothing: refused, and no slot built (the trunk skips a stack of zero passes)
+  if (D.noTemplateEmbedder) {
+    bool any = !args.option("template").empty() || args.has("search-templates") || !args.option("template-search-chains").empty();
+    for (auto& list : jobTemplates) any = any || !list.empty();
+    if (any) throw std::runtime_error(familyName + " takes no template (its bundle carries no template embedder)");
+    E.m("template.passes", 0);
+  } else addTemplates(out, args, batch, D, chains, jobTemplates, haveJob ? &request : nullptr, found);
   // (the job's declared bonds as LINK records, as export-model.mjs passes them to toPdb)
   batch.asymId = batch.outputAsymId;
   applyOutputResidueNumbering(batch, request, numbering.output);

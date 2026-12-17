@@ -197,6 +197,12 @@ inline void embedderWeights(Walk& w, const std::string& p) {
 
 inline void templateWeights(Walk& w, const std::string& p, const Dialect& d) {
   bool hasFused = w.S.has(TEMPLATE + "/a_proj/weights");
+  // nucleo1: no template embedder in the bundle, and none walked (af3_export.h builds no slot, the trunk runs no stack)
+  if (const bool has = hasFused || w.S.has(TEMPLATE_SINGLE + "/query_embedding_norm/scale"); d.is("noTemplateEmbedder") || !has) {
+    if (d.is("noTemplateEmbedder") == has)
+      throw std::runtime_error(std::string("this bundle ") + (has ? "carries" : "does not carry") + " a template embedder and its dialect says otherwise");
+    return;
+  }
   bool fused = d.defined("fusedTemplateEmbedder") ? d.is("fusedTemplateEmbedder") : hasFused;
   if (d.defined("fusedTemplateEmbedder") && hasFused != fused)
     throw std::runtime_error(std::string("this bundle ") + (hasFused ? "carries" : "does not carry") + " template a_proj and its dialect says otherwise");
