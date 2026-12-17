@@ -48,8 +48,8 @@ inline const std::vector<FamilyVariant>& familyVariants() {
       {"helico", "protenix2", {{"msaFree", "true"}, {"protenixConformers", "false"}, {"translateConformers", "false"}, {"ccdIdealConformers", "true"},
                               {"recycleMcDropout", "null"}, {"recycleMcDropoutOdds", "null"}}},
       {"nucleo1", "protenix2", {{"pairInitFromSingle", "true"}, {"recycleMcDropout", "null"}, {"recycleMcDropoutOdds", "null"},
-                                {"entityKey", "s:chain"}, {"familyMsa", "s:nucleo"}, {"nucleicUnknownRepC1", "true"}, {"rnaPtm", "true"},
-                                {"noTemplateEmbedder", "true"}}},
+                                {"entityKey", "s:chain"}, {"familyMsa", "s:nucleo"}, {"protenixUnpairedMsa", "false"},
+                                {"nucleicUnknownRepC1", "true"}, {"rnaPtm", "true"}, {"noTemplateEmbedder", "true"}}},
   };
   return v;
 }
