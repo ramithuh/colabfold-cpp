@@ -13,10 +13,11 @@
 //     first. A non-protein chain's rows that are all gap in its columns read its query
 // Its codes are mapped to AlphaFold 3's (gap 21; RNA 22-25; both nucleic unknowns 30); the profile likewise.
 //
-// Nucleo's (`nucleo`: nucleo/data/msa/msa_featurizer.py, Protenix's with two changes) reads an alignment when an RNA
-// chain alone has one, and has no msa_pair_as_unpair: a protein chain's paired rows go AFTER its unpaired ones, and only
-// where no pairing applies (merge_single_protein_paired_msa; its paired_msa_misfit, a paired block that does not fit the
-// query, is refused before this: msa.h).
+// Nucleo's (`nucleo`: nucleo/data/msa/msa_featurizer.py, Protenix's with RNA and query-only differences) reads an
+// alignment when an RNA chain alone has one, runs FeatureAssemblyLine even with no alignment or a query-only one
+// (two identical query rows unless >= 2 distinct protein chains trigger pairing deduplication to one), and has no
+// msa_pair_as_unpair: a protein chain's paired rows go AFTER its unpaired ones, and only where no pairing applies
+// (merge_single_protein_paired_msa; its paired_msa_misfit, a paired block that does not fit the query, is dropped).
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -162,16 +163,19 @@ inline std::string pxSpeciesId(const std::string& desc) {
 struct PxChain { std::string sequence, kind, paired, unpaired; };
 
 // replaces the batch's MSA with Protenix's (`nucleo`: Nucleo's); `chains` one per fold chain (polymer chains in order).
-// False, the batch untouched, when no protein chain (nucleo: nor RNA chain) has an alignment
+// False, the batch untouched, when `chains` is empty or (non-nucleo) when no protein chain has an alignment
 inline bool applyProtenixMsa(Batch& b, const std::vector<PxChain>& chains, bool nucleo = false) {
   const int T = b.tokens, C = (int)chains.size();
-  bool any = false;
-  for (auto& c : chains) {
-    const bool hasU = pxParse(c.unpaired).seqs.size() > 1;
-    const bool hasP = pxParse(c.paired).seqs.size() > 1 && (!nucleo || (c.kind == "protein" && pxPairedFits(c.sequence, c.paired)));
-    if ((c.kind == "protein" || (nucleo && c.kind == "rna")) && (hasU || hasP)) any = true;
+  if (C == 0) return false;
+  if (!nucleo) {
+    bool any = false;
+    for (auto& c : chains) {
+      const bool hasU = pxParse(c.unpaired).seqs.size() > 1;
+      const bool hasP = pxParse(c.paired).seqs.size() > 1;
+      if (c.kind == "protein" && (hasU || hasP)) any = true;
+    }
+    if (!any) return false;
   }
-  if (!any) return false;
   std::set<std::string> uniqueProteins;
   for (auto& c : chains) if (c.kind == "protein") uniqueProteins.insert(c.sequence);
   const bool needPairing = uniqueProteins.size() > 1;
