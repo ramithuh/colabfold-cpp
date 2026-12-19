@@ -467,6 +467,230 @@ class Nucleo1Test(unittest.TestCase):
         af3_no_msa = self.export([dict(rna=dict(id="A", sequence=HAIRPIN))], family="alphafold3")
         self.assertEqual(int(af3_no_msa["batch.sequences"]), 2)
 
+    def test_empty_a3m_on_mixed_complex_and_helico_refusal(self):
+        # NB-01: empty --a3m / --paired-a3m on mixed protein+RNA must not crash in coversAllChains,
+        # must succeed on alphafold3/protenix2/nucleo1, and must preserve helico's msaFree refusal.
+        empty = self.root / "empty.a3m"
+        empty.write_text("")
+        ws = self.root / "ws.a3m"
+        ws.write_text("  \n\t\n")
+        for f in (empty, ws):
+            for flag in ("--a3m", "--paired-a3m"):
+                base = [f"--sequence={PROTEIN}:{HAIRPIN}", "--kinds=protein,rna", f"{flag}={f}"]
+                for fam in ("alphafold3", "protenix2"):
+                    res = self.export(flags=base, family=fam)
+                    self.assertGreaterEqual(int(res["batch.sequences"]), 1)
+                self.export(flags=base, family="helico", error="reads no alignment")
+                nuc = self.export(flags=base, family="nucleo1")
+                self.assertEqual(int(nuc["batch.sequences"]), 2)
+                self.assertEqual(self.rows(nuc)[0], self.rows(nuc)[1])
+        # Multi-file CLI alignments on helico also preserve the msaFree refusal.
+        f_u1 = self.root / "h_u1.a3m"; f_u1.write_text(a3m(PROTEIN, "MKKVLIVAGSTGIGKAAARL"))
+        f_rna = self.root / "h_rna.a3m"; f_rna.write_text(RNA_A3M)
+        f_p1 = self.root / "h_p1.a3m"; f_p1.write_text(a3m(PROTEIN, "MKRILLVAGSTGVGKAAAKL"))
+        for flags in (
+            [f"--sequence={PROTEIN}:{HAIRPIN}", "--kinds=protein,rna", f"--a3m={f_u1},{f_rna}"],
+            [f"--sequence={HAIRPIN}:{HAIRPIN}", "--kinds=rna,rna", f"--a3m={f_rna},{f_rna}"],
+            [f"--sequence={HAIRPIN}:{PROTEIN}", "--kinds=rna,protein", f"--a3m={f_rna},{f_u1}", f"--paired-a3m={empty},{f_p1}"],
+        ):
+            self.export(flags=flags, family="helico", error="reads no alignment")
+
+    def test_cli_paired_misfit_drop_and_empty_rna_paired(self):
+        # NB-02: CLI --paired-a3m misfit drop matches --job across single-file, merged multi-chain,
+        # all-protein multi-chain (!coversAllChains), and empty RNA paired file.
+        prot_b = "ACDEFGHIKLMNPQRSTVWY"
+        u1 = a3m(PROTEIN, "MKKVLIVAGSTGIGKAAARL")
+        u2 = a3m(prot_b, "ACDEFGHIKLMNPQRSTVWA")
+        p1 = a3m(PROTEIN, "MKRILLVAGSTGVGKAAAKL")
+        p2 = a3m(prot_b, "ACDEFGHIKLMNPQRSTVWG")
+        misfit_short = ">q\nACDEFG\n>h\nACDEFH\n"
+        misfit_same = f">q\n{prot_b}\n>h\nACDEFGHIKLMNPQRSTVWA\n"
+        f_u1 = self.root / "u1.a3m"; f_u1.write_text(u1)
+        f_u2 = self.root / "u2.a3m"; f_u2.write_text(u2)
+        f_rna = self.root / "rna.a3m"; f_rna.write_text(RNA_A3M)
+        f_p1 = self.root / "p1.a3m"; f_p1.write_text(p1)
+        f_p2 = self.root / "p2.a3m"; f_p2.write_text(p2)
+        f_misfit_short = self.root / "misfit_short.a3m"; f_misfit_short.write_text(misfit_short)
+        f_misfit_same = self.root / "misfit_same.a3m"; f_misfit_same.write_text(misfit_same)
+        f_empty = self.root / "empty.a3m"; f_empty.write_text("")
+
+        # 1. Single-file single-chain misfit (with --a3m and paired-only)
+        job_s1 = self.export([dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=u1, pairedMsa="", templates=[]))])
+        cli_s1 = self.export(flags=[f"--sequence={PROTEIN}", f"--a3m={f_u1}", f"--paired-a3m={f_misfit_short}"])
+        self.assertEqual(self.rows(cli_s1), self.rows(job_s1))
+        cli_s1_only = self.export(flags=[f"--sequence={PROTEIN}", f"--paired-a3m={f_misfit_same}"])
+        self.assertEqual(int(cli_s1_only["batch.sequences"]), 2)
+        self.assertEqual(self.rows(cli_s1_only)[0], self.rows(cli_s1_only)[1])
+
+        # 2. Single-file merged multi-chain: valid kept, misfit dropped!
+        merged_pp = f">query\n{PROTEIN}{prot_b}\n>1:h1 2:h1\nMKRILLVAGSTGVGKAAAKLACDEFGHIKLMNPQRSTVWG\n"
+        f_merged_pp = self.root / "merged_pp.a3m"; f_merged_pp.write_text(merged_pp)
+        job_pp_valid = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=u1, pairedMsa=p1, templates=[])),
+            dict(protein=dict(id="B", sequence=prot_b, unpairedMsa=u2, pairedMsa=p2, templates=[])),
+        ])
+        cli_pp_valid = self.export(flags=[f"--sequence={PROTEIN}:{prot_b}", f"--a3m={f_u1},{f_u2}", f"--paired-a3m={f_merged_pp}"])
+        self.assertEqual(self.rows(cli_pp_valid), self.rows(job_pp_valid))
+        self.assertEqual(int(cli_pp_valid["batch.sequences"]), 3)  # query + 1 paired + 1 unpaired
+
+        job_pp_clean = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=u1, pairedMsa="", templates=[])),
+            dict(protein=dict(id="B", sequence=prot_b, unpairedMsa=u2, pairedMsa="", templates=[])),
+        ])
+        cli_pp_misfit = self.export(flags=[f"--sequence={PROTEIN}:{prot_b}", f"--a3m={f_u1},{f_u2}", f"--paired-a3m={f_misfit_short}"])
+        self.assertEqual(self.rows(cli_pp_misfit), self.rows(job_pp_clean))
+        self.assertEqual(int(cli_pp_misfit["batch.sequences"]), 2)
+
+        # Saved <out>.a3m with >query_unpaired on multi-protein complex keeps valid paired block.
+        saved_search = f"{merged_pp}>query_unpaired\n{PROTEIN}{prot_b}\n>u1\nMKKVLIVAGSTGIGKAAARL{'-' * len(prot_b)}\n>u2\n{'-' * len(PROTEIN)}ACDEFGHIKLMNPQRSTVWA\n"
+        f_saved = self.root / "saved.a3m"; f_saved.write_text(saved_search)
+        cli_saved = self.export(flags=[f"--sequence={PROTEIN}:{prot_b}", f"--a3m={f_saved}"])
+        self.assertEqual(self.rows(cli_saved), self.rows(job_pp_valid))
+
+        # Valid single-file merged PROT:RNA paired A3M kept; misfit dropped.
+        merged_pr = f">query\n{PROTEIN}{HAIRPIN}\n>1:h1 2:-\nMKRILLVAGSTGVGKAAAKL{'-' * len(HAIRPIN)}\n"
+        f_merged_pr = self.root / "merged_pr.a3m"; f_merged_pr.write_text(merged_pr)
+        job_pr_valid = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=u1, pairedMsa=p1, templates=[])),
+            dict(rna=dict(id="B", sequence=HAIRPIN, unpairedMsa=RNA_A3M)),
+        ])
+        cli_pr_valid = self.export(flags=[f"--sequence={PROTEIN}:{HAIRPIN}", "--kinds=protein,rna",
+                                          f"--a3m={f_u1},{f_rna}", f"--paired-a3m={f_merged_pr}"])
+        self.assertEqual(self.rows(cli_pr_valid), self.rows(job_pr_valid))
+        # boltz2 / intellifold2 / rosettafold3 also keep merged all-chain --paired-a3m when --a3m is per-chain.
+        for fam in ("boltz2", "intellifold2", "rosettafold3", "protenix2"):
+            job_fam = self.export([
+                dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=u1, pairedMsa=p1, templates=[])),
+                dict(rna=dict(id="B", sequence=HAIRPIN, unpairedMsa=RNA_A3M)),
+            ], family=fam)
+            cli_fam = self.export(flags=[f"--sequence={PROTEIN}:{HAIRPIN}", "--kinds=protein,rna",
+                                         f"--a3m={f_u1},{f_rna}", f"--paired-a3m={f_merged_pr}"], family=fam)
+            self.assertEqual(self.rows(cli_fam), self.rows(job_fam), fam)
+        # Valid single-file protein-merged paired A3M on P:P:RNA with per-chain --a3m is kept on nucleo1.
+        job_ppr_valid = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=u1, pairedMsa=p1, templates=[])),
+            dict(protein=dict(id="B", sequence=prot_b, unpairedMsa=u2, pairedMsa=p2, templates=[])),
+            dict(rna=dict(id="C", sequence=HAIRPIN, unpairedMsa=RNA_A3M)),
+        ])
+        cli_ppr_valid = self.export(flags=[f"--sequence={PROTEIN}:{prot_b}:{HAIRPIN}", "--kinds=protein,protein,rna",
+                                           f"--a3m={f_u1},{f_u2},{f_rna}", f"--paired-a3m={f_merged_pp}"])
+        self.assertEqual(self.rows(cli_ppr_valid), self.rows(job_ppr_valid))
+        job_pr_clean = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=u1, pairedMsa="", templates=[])),
+            dict(rna=dict(id="B", sequence=HAIRPIN, unpairedMsa=RNA_A3M)),
+        ])
+        cli_pr_misfit = self.export(flags=[f"--sequence={PROTEIN}:{HAIRPIN}", "--kinds=protein,rna",
+                                           f"--a3m={f_u1},{f_rna}", f"--paired-a3m={f_misfit_short}"])
+        self.assertEqual(self.rows(cli_pr_misfit), self.rows(job_pr_clean))
+
+        # 3. All-protein multi-chain (!coversAllChains): misfit on chain 1 dropped, chain 2 kept.
+        job_allp_misfit = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=u1, pairedMsa=misfit_same, templates=[])),
+            dict(protein=dict(id="B", sequence=prot_b, unpairedMsa=u2, pairedMsa=p2, templates=[])),
+        ])
+        cli_allp_misfit = self.export(flags=[f"--sequence={PROTEIN}:{prot_b}", f"--a3m={f_u1},{f_u2}",
+                                             f"--paired-a3m={f_misfit_same},{f_p2}"])
+        self.assertEqual(self.rows(cli_allp_misfit), self.rows(job_allp_misfit))
+        # Non-Nucleo still refuses misfit on all-protein multi-chain CLI.
+        self.export(flags=[f"--sequence={PROTEIN}:{prot_b}", f"--a3m={f_u1},{f_u2}",
+                           f"--paired-a3m={f_misfit_same},{f_p2}"],
+                    family="protenix2", error="MSA query is not its sequence")
+
+        # 4. Empty RNA paired file in per-chain --paired-a3m=p1,empty does not throw.
+        cli_empty_rna = self.export(flags=[f"--sequence={PROTEIN}:{HAIRPIN}", "--kinds=protein,rna",
+                                           f"--a3m={f_u1},{f_rna}", f"--paired-a3m={f_p1},{f_empty}"])
+        self.assertEqual(self.rows(cli_empty_rna), self.rows(job_pr_valid))
+
+    def test_cli_chain_paired_uniprot_header_and_paired_only(self):
+        # NB-03: all-protein CLI preserves raw per-chain paired headers (even with " 2:" in description),
+        # refuses unequal non-species depths like --job, and paired-only CLI does not clobber chainPaired.
+        prot_b = "ACDEFGHIKLMNPQRSTVWY"
+        u1 = a3m(PROTEIN, "MKKVLIVAGSTGIGKAAARL")
+        u2 = a3m(prot_b, "ACDEFGHIKLMNPQRSTVWA")
+        p1_tricky = (f">q\n{PROTEIN}\n"
+                     f">sp|P12345|A_HUMAN Protein A 2:something desc\nAKKVLLVAGSTGIGKAAAKL\n"
+                     f">sp|P12347|A_ECOLI Protein A 2:other desc\nFKKVLLVAGSTGIGKAAAKL\n")
+        p2_sp = (f">q\n{prot_b}\n"
+                 f">sp|Q12345|B_ECOLI Protein B\nACDEFGHIKLMNPQRSTVWF\n"
+                 f">sp|Q12346|B_HUMAN Protein B\nACDEFGHIKLMNPQRSTVWG\n")
+        f_u1 = self.root / "u1.a3m"; f_u1.write_text(u1)
+        f_u2 = self.root / "u2.a3m"; f_u2.write_text(u2)
+        f_p1 = self.root / "p1_tricky.a3m"; f_p1.write_text(p1_tricky)
+        f_p2 = self.root / "p2_sp.a3m"; f_p2.write_text(p2_sp)
+        f_empty = self.root / "empty.a3m"; f_empty.write_text("")
+
+        # 1. All-protein CLI with " 2:" in UniProt header matches --job (4 rows, not 3).
+        job_sp = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=u1, pairedMsa=p1_tricky, templates=[])),
+            dict(protein=dict(id="B", sequence=prot_b, unpairedMsa=u2, pairedMsa=p2_sp, templates=[])),
+        ])
+        cli_sp = self.export(flags=[f"--sequence={PROTEIN}:{prot_b}", f"--a3m={f_u1},{f_u2}", f"--paired-a3m={f_p1},{f_p2}"])
+        self.assertEqual(int(job_sp["batch.sequences"]), 4)
+        self.assertEqual(self.rows(cli_sp), self.rows(job_sp))
+        self.assertEqual(cli_sp["batch.profile"], job_sp["batch.profile"])
+
+        # 2. Unequal-depth non-species paired files refused on CLI just like --job.
+        uneq1 = a3m(PROTEIN, "AKKVLLVAGSTGIGKAAAKL", "FKKVLLVAGSTGIGKAAAKL")
+        uneq2 = a3m(prot_b, "ACDEFGHIKLMNPQRSTVWG")
+        f_uneq1 = self.root / "uneq1.a3m"; f_uneq1.write_text(uneq1)
+        f_uneq2 = self.root / "uneq2.a3m"; f_uneq2.write_text(uneq2)
+        self.export(flags=[f"--sequence={PROTEIN}:{prot_b}", f"--a3m={f_u1},{f_u2}", f"--paired-a3m={f_uneq1},{f_uneq2}"],
+                    error="3 and 2 rows deep")
+
+        # 3. Paired-only CLI (no --a3m) on both all-protein and mixed PROT:PROT:RNA matches --job (P not clobbered).
+        job_ponly = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa="", pairedMsa=p1_tricky, templates=[])),
+            dict(protein=dict(id="B", sequence=prot_b, unpairedMsa="", pairedMsa=p2_sp, templates=[])),
+        ])
+        cli_ponly = self.export(flags=[f"--sequence={PROTEIN}:{prot_b}", f"--paired-a3m={f_p1},{f_p2}"])
+        self.assertEqual(int(job_ponly["batch.sequences"]), 3)  # query + HUMAN + ECOLI
+        self.assertEqual(self.rows(cli_ponly), self.rows(job_ponly))
+
+        job_ponly_rna = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa="", pairedMsa=p1_tricky, templates=[])),
+            dict(protein=dict(id="B", sequence=prot_b, unpairedMsa="", pairedMsa=p2_sp, templates=[])),
+            dict(rna=dict(id="C", sequence=HAIRPIN, unpairedMsa="")),
+        ])
+        cli_ponly_rna = self.export(flags=[f"--sequence={PROTEIN}:{prot_b}:{HAIRPIN}", "--kinds=protein,protein,rna",
+                                           f"--paired-a3m={f_p1},{f_p2},{f_empty}"])
+        self.assertEqual(int(job_ponly_rna["batch.sequences"]), 3)
+        self.assertEqual(self.rows(cli_ponly_rna), self.rows(job_ponly_rna))
+
+    def test_cli_protein_only_a3m_with_all_chain_paired_a3m(self):
+        # NB-06: protein-only --a3m paired with all-chain --paired-a3m expands unpaired cleanly without fake RNA rows.
+        prot_b = "ACDEFGHIKLMNPQRSTVWY"
+        u1 = a3m(PROTEIN, "MKKVLIVAGSTGIGKAAARL")
+        u2 = a3m(prot_b, "ACDEFGHIKLMNPQRSTVWA")
+        p1 = a3m(PROTEIN, "MKRILLVAGSTGVGKAAAKL")
+        p2 = a3m(prot_b, "ACDEFGHIKLMNPQRSTVWG")
+        f_u1 = self.root / "u1.a3m"; f_u1.write_text(u1)
+        f_u2 = self.root / "u2.a3m"; f_u2.write_text(u2)
+        f_p1 = self.root / "p1.a3m"; f_p1.write_text(p1)
+        f_p2 = self.root / "p2.a3m"; f_p2.write_text(p2)
+        f_empty = self.root / "empty.a3m"; f_empty.write_text("")
+        f_p3 = self.root / "p3_rna.a3m"; f_p3.write_text(f">query\n{HAIRPIN}\n")
+
+        job_ref = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=u1, pairedMsa=p1, templates=[])),
+            dict(protein=dict(id="B", sequence=prot_b, unpairedMsa=u2, pairedMsa=p2, templates=[])),
+            dict(rna=dict(id="C", sequence=HAIRPIN, unpairedMsa="")),
+        ])
+        for p3 in (f_empty, f_p3):
+            cli = self.export(flags=[f"--sequence={PROTEIN}:{prot_b}:{HAIRPIN}", "--kinds=protein,protein,rna",
+                                     f"--a3m={f_u1},{f_u2}", f"--paired-a3m={f_p1},{f_p2},{p3}"])
+            self.assertEqual(self.rows(cli), self.rows(job_ref))
+            self.assertEqual(cli["batch.profile"], job_ref["batch.profile"])
+
+        # Also 1-protein + RNA: --a3m=u1 --paired-a3m=p1,empty
+        job_1pr = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=u1, pairedMsa=p1, templates=[])),
+            dict(rna=dict(id="B", sequence=HAIRPIN, unpairedMsa="")),
+        ])
+        cli_1pr = self.export(flags=[f"--sequence={PROTEIN}:{HAIRPIN}", "--kinds=protein,rna",
+                                     f"--a3m={f_u1}", f"--paired-a3m={f_p1},{f_empty}"])
+        self.assertEqual(self.rows(cli_1pr), self.rows(job_1pr))
+        self.assertEqual(cli_1pr["batch.profile"], job_1pr["batch.profile"])
+
 
 if __name__ == "__main__":
     unittest.main()

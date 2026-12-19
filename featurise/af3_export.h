@@ -774,10 +774,15 @@ inline Af3Export exportAf3(const Args& args) {
   // --a3m / --paired-a3m: one path a chain, merged row by row; a single path is a monomer's (or a complex's merged A3M)
   {
     std::vector<std::string> proteins;
+    std::string allQuery, proteinQuery;
     size_t allLength = 0;
     for (size_t i = 0; i < allChains.size(); ++i) {
       allLength += allChains[i].size();
-      if (allKinds[i] == "protein") proteins.push_back(allChains[i]);
+      allQuery += allChains[i];
+      if (allKinds[i] == "protein") {
+        proteins.push_back(allChains[i]);
+        proteinQuery += allChains[i];
+      }
     }
     auto readList = [&](const std::string& spec, bool& has) {
       std::vector<std::string> list;
@@ -792,21 +797,56 @@ inline Af3Export exportAf3(const Args& args) {
       paired.push_back(unpaired[0].substr(0, at + 1)); unpaired[0].erase(0, at + 1); hasP = true;
     }
     if (jobAlignment && (hasU || hasP)) throw std::runtime_error("the job carries its alignments; --a3m would replace them");
-    if (!jobAlignment && (hasU || hasP)) {
+    if (!jobAlignment && (hasU || hasP) && D.msaFree) {
+      alignment.present = true;
+    } else if (!jobAlignment && (hasU || hasP)) {
+      const bool isNucleo = D.familyMsa == "nucleo";
       const bool hasNonProtein = proteins.size() < allChains.size();
       bool coversAllChains = false;
+      bool unpairedMergedAll = false, pairedMergedAll = false;
       if (hasNonProtein) {
-        if (proteins.empty()) coversAllChains = true;
-        else if (unpaired.size() == allChains.size() || paired.size() == allChains.size()) coversAllChains = true;
-        else if (unpaired.size() == 1 && a3mQuery(unpaired[0]).size() == allLength) coversAllChains = true;
-        else if (paired.size() == 1 && a3mQuery(paired[0]).size() == allLength) coversAllChains = true;
+        if (unpaired.size() == 1 && !trimWs(unpaired[0]).empty() && a3mQuery(unpaired[0]).size() == allLength)
+          unpairedMergedAll = true;
+        if (paired.size() == 1 && !trimWs(paired[0]).empty()) {
+          if (isNucleo) pairedMergedAll = a3mQueryMatches(paired[0], allQuery, true);
+          else pairedMergedAll = a3mQuery(paired[0]).size() == allLength;
+        }
+        if (proteins.empty() || unpaired.size() == allChains.size() || paired.size() == allChains.size() ||
+            unpairedMergedAll || pairedMergedAll)
+          coversAllChains = true;
       }
-      auto validateMulti = [&](std::vector<std::string>& list, bool isPaired) {
-        if (list.size() <= 1) return;
+      auto validateList = [&](std::vector<std::string>& list, bool isPaired, bool isMergedAll) {
+        if (list.empty()) return;
+        if (list.size() == 1) {
+          if (isPaired && isNucleo) {
+            if (trimWs(list[0]).empty()) { list[0].clear(); return; }
+            if (coversAllChains) {
+              if (isMergedAll) return;
+              if (allChains.size() == 1) {
+                if (!a3mQueryMatches(list[0], allChains[0], allKinds[0] != "protein")) list[0].clear();
+              } else if (proteins.size() == 1) {
+                if (!a3mQueryMatches(list[0], proteins[0], false)) list[0].clear();
+              } else if (proteins.size() >= 2 && a3mQueryMatches(list[0], proteinQuery, false)) {
+                std::vector<int> pLen, pIds;
+                for (size_t p = 0; p < proteins.size(); ++p) { pLen.push_back((int)proteins[p].size()); pIds.push_back((int)p + 1); }
+                list = chaiSplitMerged(list[0], pLen, pIds, true);
+              } else {
+                list[0].clear();
+              }
+            } else {
+              if (!a3mQueryMatches(list[0], proteinQuery, false)) list[0].clear();
+            }
+          } else if (coversAllChains && allChains.size() > 1 && !isMergedAll && proteins.size() == 1) {
+            if (trimWs(list[0]).empty()) list[0].clear();
+            else validateA3mQuery(list[0], proteins[0], false);
+          }
+          return;
+        }
         if (coversAllChains) {
           if (list.size() == allChains.size()) {
             for (size_t c = 0; c < allChains.size(); ++c) {
-              if (isPaired && D.familyMsa == "nucleo") {
+              if (trimWs(list[c]).empty()) { list[c].clear(); continue; }
+              if (isPaired && isNucleo) {
                 if (!a3mQueryMatches(list[c], allChains[c], allKinds[c] != "protein")) list[c].clear();
               } else {
                 validateA3mQuery(list[c], allChains[c], allKinds[c] != "protein");
@@ -814,10 +854,11 @@ inline Af3Export exportAf3(const Args& args) {
             }
             return;
           }
-          if (isPaired && list.size() == proteins.size()) {
+          if (list.size() == proteins.size()) {
             size_t at = 0;
             for (size_t c = 0; c < allChains.size(); ++c) if (allKinds[c] == "protein") {
-              if (D.familyMsa == "nucleo") {
+              if (trimWs(list[at]).empty()) { list[at].clear(); ++at; continue; }
+              if (isPaired && isNucleo) {
                 if (!a3mQueryMatches(list[at], allChains[c], false)) list[at].clear();
               } else {
                 validateA3mQuery(list[at], allChains[c], false);
@@ -831,12 +872,23 @@ inline Af3Export exportAf3(const Args& args) {
         size_t at = 0;
         for (size_t c = 0; c < allChains.size(); ++c) if (allKinds[c] == "protein") {
           if (at >= list.size()) throw std::runtime_error("one MSA is required per protein chain");
-          validateA3mQuery(list[at++], allChains[c]);
+          if (isPaired && isNucleo) {
+            if (trimWs(list[at]).empty() || !a3mQueryMatches(list[at], allChains[c], false)) list[at].clear();
+          } else {
+            validateA3mQuery(list[at], allChains[c]);
+          }
+          ++at;
         }
         if (at != list.size()) throw std::runtime_error("one MSA is required per protein chain");
       };
-      validateMulti(unpaired, false);
-      validateMulti(paired, true);
+      validateList(unpaired, false, unpairedMergedAll);
+      validateList(paired, true, pairedMergedAll);
+      if (hasP && isNucleo) {
+        bool anyP = false;
+        for (auto& s : paired) if (!trimWs(s).empty()) anyP = true;
+        hasP = anyP;
+        if (!hasP) paired.clear();
+      }
       if (!coversAllChains && !hasP && unpaired.size() == 1 && proteins.size() > 1) {
         const std::vector<std::string> held = colabFoldChains(unpaired[0], proteins);
         hasP = splitColabFoldA3m(unpaired, paired, held);
@@ -846,27 +898,54 @@ inline Af3Export exportAf3(const Args& args) {
       if (coversAllChains) {
         for (size_t i = 0; i < allChains.size(); ++i)
           for (size_t r = 0; r < allChains[i].size(); ++r) msaColumnKinds.push_back(allKinds[i]);
-        if (hasP && paired.size() == proteins.size() && paired.size() != allChains.size()) {
-          std::vector<std::string> expanded(allChains.size());
-          size_t at = 0;
-          for (size_t c = 0; c < allChains.size(); ++c)
-            expanded[c] = allKinds[c] == "protein" ? paired[at++] : "";
-          paired = std::move(expanded);
-        }
-        if (unpaired.size() == allChains.size()) chainUnpaired = unpaired;
-        if (hasP && paired.size() == allChains.size()) {
-          chainPaired = paired;
-          bool anyPaired = false;
-          for (auto& s : paired) if (!s.empty()) anyPaired = true;
-          hasP = anyPaired;
-          if (hasP) {
+        auto expandProteinList = [&](std::vector<std::string>& list, bool has, bool isMergedAll) {
+          if (!has || list.empty() || isMergedAll) return;
+          if (list.size() == proteins.size() && list.size() != allChains.size()) {
+            std::vector<std::string> expanded(allChains.size());
+            size_t at = 0;
             for (size_t c = 0; c < allChains.size(); ++c)
-              if (paired[c].empty()) paired[c] = ">query\n" + allChains[c] + "\n";
+              expanded[c] = allKinds[c] == "protein" ? list[at++] : "";
+            list = std::move(expanded);
           }
-        }
+        };
+        expandProteinList(unpaired, hasU, unpairedMergedAll);
+        expandProteinList(paired, hasP, pairedMergedAll);
+        auto finalizeAllChains = [&](std::vector<std::string>& list, bool& has, std::vector<std::string>& chainOut) {
+          if (!has) return;
+          bool any = false;
+          for (auto& s : list) if (!trimWs(s).empty()) any = true;
+          has = any;
+          if (!has) { list.clear(); return; }
+          if (list.size() == allChains.size()) {
+            chainOut = list;
+            for (size_t c = 0; c < allChains.size(); ++c)
+              if (trimWs(list[c]).empty()) list[c] = ">query\n" + allChains[c] + "\n";
+          }
+        };
+        finalizeAllChains(unpaired, hasU, chainUnpaired);
+        finalizeAllChains(paired, hasP, chainPaired);
+      } else if (isNucleo) {
+        auto finalizeProteins = [&](std::vector<std::string>& list, bool& has, std::vector<std::string>& chainOut) {
+          if (!has) return;
+          bool any = false;
+          for (auto& s : list) if (!trimWs(s).empty()) any = true;
+          has = any;
+          if (!has) { list.clear(); return; }
+          if (list.size() == proteins.size()) {
+            chainOut.assign(allChains.size(), "");
+            size_t at = 0;
+            for (size_t c = 0; c < allChains.size(); ++c) if (allKinds[c] == "protein") {
+              chainOut[c] = list[at];
+              if (trimWs(list[at]).empty()) list[at] = ">query\n" + allChains[c] + "\n";
+              ++at;
+            }
+          }
+        };
+        finalizeProteins(unpaired, hasU, chainUnpaired);
+        finalizeProteins(paired, hasP, chainPaired);
       }
       const bool anyLetter = coversAllChains;
-      alignment.present = (D.familyMsa == "nucleo") ? (hasU || hasP) : true;
+      alignment.present = isNucleo ? (hasU || hasP) : true;
       if (alignment.present) {
         if (!hasP && unpaired.size() == 1) alignment.single = unpaired[0];
         else {
@@ -1178,15 +1257,17 @@ inline Af3Export exportAf3(const Args& args) {
         lengths.push_back((int)seqs[c].size()); ids.push_back((int)c + 1);
       }
     std::vector<std::string> P = chainPaired, U = chainUnpaired;
-    if (U.empty()) {
+    if (U.empty() || P.empty()) {
       auto split = [&](const std::string& text, bool keepGapRows) {
         std::vector<std::string> per = chaiSplitMerged(text, lengths, ids, keepGapRows), out(seqs.size());
         for (size_t k = 0; k < ids.size(); ++k) out[ids[k] - 1] = per[k];
         return out;
       };
-      U = split(!alignment.blocks ? alignment.single : alignment.hasUnpairedProfile ? alignment.unpairedProfile
-                 : alignment.hasUnpaired ? alignment.unpaired : "", false);
-      P = alignment.blocks && alignment.hasPaired ? split(alignment.paired, true) : std::vector<std::string>(seqs.size());
+      if (U.empty())
+        U = split(!alignment.blocks ? alignment.single : alignment.hasUnpairedProfile ? alignment.unpairedProfile
+                   : alignment.hasUnpaired ? alignment.unpaired : "", false);
+      if (P.empty())
+        P = alignment.blocks && alignment.hasPaired ? split(alignment.paired, true) : std::vector<std::string>(seqs.size());
     }
     std::vector<std::vector<BoltzSeq>> msas(seqs.size());
     for (size_t c = 0; c < seqs.size(); ++c) {
@@ -1208,22 +1289,26 @@ inline Af3Export exportAf3(const Args& args) {
         lengths.push_back((int)seqs[c].size()); ids.push_back((int)c + 1);
       }
     std::vector<std::string> P = chainPaired, U = chainUnpaired;
-    if (U.empty() && alignment.present) {
+    if (alignment.present && (U.empty() || P.empty())) {
       auto split = [&](const std::string& text, bool keepGapRows) {
         std::vector<std::string> per = chaiSplitMerged(text, lengths, ids, keepGapRows), out(seqs.size());
         for (size_t k = 0; k < ids.size(); ++k) out[ids[k] - 1] = per[k];
         return out;
       };
-      U = split(!alignment.blocks ? alignment.single : alignment.hasUnpairedProfile ? alignment.unpairedProfile
-                 : alignment.hasUnpaired ? alignment.unpaired : "", false);
-      P = alignment.blocks && alignment.hasPaired ? split(alignment.paired, true) : std::vector<std::string>(seqs.size());
-      // (a chain with no hit at all has only padding in the paired block, which would count in its profile as a row)
-      auto queryOnly = [](const std::string& a3m) { return a3m.find("\n>") == std::string::npos; };
-      std::vector<std::string> pairedHits;
-      for (size_t c = 0; c < P.size(); ++c) {
-        if (queryOnly(P[c]) || !queryOnly(U[c])) continue;
-        if (pairedHits.empty()) pairedHits = split(alignment.paired, false);
-        if (queryOnly(pairedHits[c])) P[c].clear();
+      if (U.empty()) {
+        U = split(!alignment.blocks ? alignment.single : alignment.hasUnpairedProfile ? alignment.unpairedProfile
+                   : alignment.hasUnpaired ? alignment.unpaired : "", false);
+      }
+      if (P.empty()) {
+        P = alignment.blocks && alignment.hasPaired ? split(alignment.paired, true) : std::vector<std::string>(seqs.size());
+        // (a chain with no hit at all has only padding in the paired block, which would count in its profile as a row)
+        auto queryOnly = [](const std::string& a3m) { return a3m.find("\n>") == std::string::npos; };
+        std::vector<std::string> pairedHits;
+        for (size_t c = 0; c < P.size(); ++c) {
+          if (queryOnly(P[c]) || (c < U.size() && !queryOnly(U[c]))) continue;
+          if (pairedHits.empty()) pairedHits = split(alignment.paired, false);
+          if (queryOnly(pairedHits[c])) P[c].clear();
+        }
       }
     }
     std::vector<PxChain> chains;
@@ -1242,15 +1327,17 @@ inline Af3Export exportAf3(const Args& args) {
       if (o.msaCoversNucleic || kinds.back() == "protein") { lengths.push_back((int)seqs[c].size()); ids.push_back((int)c + 1); }
     }
     std::vector<std::string> P = chainPaired, U = chainUnpaired;
-    if (U.empty()) {
+    if (U.empty() || P.empty()) {
       auto split = [&](const std::string& text, bool keepGapRows) {
         std::vector<std::string> per = chaiSplitMerged(text, lengths, ids, keepGapRows), out(seqs.size());
         for (size_t k = 0; k < ids.size(); ++k) out[ids[k] - 1] = per[k];
         return out;
       };
-      U = split(!alignment.blocks ? alignment.single : alignment.hasUnpairedProfile ? alignment.unpairedProfile
-                 : alignment.hasUnpaired ? alignment.unpaired : "", false);
-      P = alignment.blocks && alignment.hasPaired ? split(alignment.paired, true) : std::vector<std::string>(seqs.size());
+      if (U.empty())
+        U = split(!alignment.blocks ? alignment.single : alignment.hasUnpairedProfile ? alignment.unpairedProfile
+                   : alignment.hasUnpaired ? alignment.unpaired : "", false);
+      if (P.empty())
+        P = alignment.blocks && alignment.hasPaired ? split(alignment.paired, true) : std::vector<std::string>(seqs.size());
     }
     applyRf3Msa(batch, seqs, kinds, P, U, rf3ModificationKeys(o.modifications, seqs.size()));
   }
