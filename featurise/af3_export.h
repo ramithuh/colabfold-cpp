@@ -1198,16 +1198,17 @@ inline Af3Export exportAf3(const Args& args) {
   }
   // Protenix-2, Mol-1 and OpenDDE: their own MSA rows, as genuine Protenix builds them (Mol-1's and OpenDDE's MSA code
   // is Protenix's, line for line) - species pairing, msa_pair_as_unpair (protenix_pool.h)
-  // Nucleo's is Protenix's with an RNA-only alignment read and its own paired merge (protenix_pool.h, `nucleo`)
-  if ((D.familyMsa == "protenix" || D.familyMsa == "nucleo") && alignment.present) {
-    auto seqs = splitOn(sequence, ':');
+  // Nucleo's is Protenix's with an RNA-only alignment read, its own paired merge, and FeatureAssemblyLine run even
+  // without an alignment (protenix_pool.h, `nucleo`: two query rows when <= 1 distinct protein chain, one when >= 2)
+  if ((D.familyMsa == "protenix" && alignment.present) || (D.familyMsa == "nucleo" && !sequence.empty())) {
+    auto seqs = splitNonEmpty(sequence, ':');
     std::vector<int> lengths, ids;
     for (size_t c = 0; c < seqs.size(); ++c)
       if (o.msaCoversNucleic || (c < o.chainKinds.size() ? o.chainKinds[c] : "protein") == "protein") {
         lengths.push_back((int)seqs[c].size()); ids.push_back((int)c + 1);
       }
     std::vector<std::string> P = chainPaired, U = chainUnpaired;
-    if (U.empty()) {
+    if (U.empty() && alignment.present) {
       auto split = [&](const std::string& text, bool keepGapRows) {
         std::vector<std::string> per = chaiSplitMerged(text, lengths, ids, keepGapRows), out(seqs.size());
         for (size_t k = 0; k < ids.size(); ++k) out[ids[k] - 1] = per[k];

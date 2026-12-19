@@ -284,11 +284,12 @@ class Nucleo1Test(unittest.TestCase):
         nucleo_clean = self.export(chains(""))
         self.assertEqual(self.rows(nucleo_misfit), self.rows(nucleo_clean))
         self.assertEqual(int(nucleo_misfit["batch.sequences"]), 7)
-        # Misfit paired-only (empty unpaired) drops the misfit block and exports a single-sequence batch.
+        # Misfit paired-only (empty unpaired) drops the misfit block; single protein keeps Nucleo's 2 query rows.
         misfit_only = self.export([
             dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa="", pairedMsa=misfit, templates=[])),
         ])
-        self.assertEqual(int(misfit_only["batch.sequences"]), 1)
+        self.assertEqual(int(misfit_only["batch.sequences"]), 2)
+        self.assertEqual(self.rows(misfit_only)[0], self.rows(misfit_only)[1])
         # Protenix2 still refuses a misfit paired query.
         self.export(chains(misfit), family="protenix2", error="MSA query is not its sequence")
         # Helico still refuses an empty RNA --paired-a3m (alignment.present stays true for non-Nucleo models).
@@ -340,6 +341,131 @@ class Nucleo1Test(unittest.TestCase):
             dict(protein=dict(id="B", sequence=prot_b, unpairedMsa=up_b, pairedMsa=uneq_b, templates=[])),
             dict(rna=dict(id="C", sequence=HAIRPIN, unpairedMsa=up_r)),
         ], family="protenix2", error="4 and 3 rows deep")
+
+    def test_single_sequence_and_query_only_msa_rows(self):
+        # Genuine Nucleo runs FeatureAssemblyLine whenever use_msa=True:
+        # <= 1 distinct protein chain -> 2 identical query rows (row 0 from paired, row 1 from unpaired);
+        # >= 2 distinct protein chains -> need_pairing deduplicates unpaired query against paired query -> 1 row.
+        prot_b = "ACDEFGHIKLMNPQRSTVWY"
+        dna = "ACGTTGCATGCATGCA"
+        query_only_rna = f">query\n{HAIRPIN}\n"
+        q_file = self.root / "query_only.a3m"
+        q_file.write_text(query_only_rna)
+
+        # 1. Single RNA: no MSA field, empty unpairedMsa, CLI without --a3m, and query-only .a3m (JSON + CLI).
+        rna_no_field = self.export([dict(rna=dict(id="A", sequence=HAIRPIN))])
+        rna_empty = self.export([dict(rna=dict(id="A", sequence=HAIRPIN, unpairedMsa=""))])
+        rna_cli_no_msa = self.export(flags=[f"--sequence={HAIRPIN}", "--kinds=rna"])
+        rna_q_json = self.export([dict(rna=dict(id="A", sequence=HAIRPIN, unpairedMsa=query_only_rna))])
+        rna_q_cli = self.export(flags=[f"--sequence={HAIRPIN}", "--kinds=rna", f"--a3m={q_file}"])
+        for entries in (rna_no_field, rna_empty, rna_cli_no_msa, rna_q_json, rna_q_cli):
+            rows = self.rows(entries)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0], rows[1])
+            self.assertEqual([c for c, _ in rows[0]], list(entries["batch.aatype"]))
+            self.assertEqual([d for _, d in rows[0]], [0] * len(HAIRPIN))
+            self.assertEqual(list(entries["batch.deletionMean"]), [0.0] * len(HAIRPIN))
+            self.assertEqual(entries["batch.profile"], rna_no_field["batch.profile"])
+
+        # 1b. Query-only .a3m with lowercase insertions: row 0 del=0, row 1 del>0, deletionMean preserves raw count.
+        ins_rna = self.export([dict(rna=dict(id="A", sequence=HAIRPIN, unpairedMsa=f">q\nggg{HAIRPIN[:3]}aa{HAIRPIN[3:]}\n"))])
+        ins_rows = self.rows(ins_rna)
+        self.assertEqual(len(ins_rows), 2)
+        self.assertEqual([d for _, d in ins_rows[0]], [0] * len(HAIRPIN))
+        self.assertEqual(ins_rows[1][0][1], 3)
+        self.assertEqual(ins_rows[1][3][1], 2)
+        self.assertAlmostEqual(ins_rna["batch.deletionMean"][0], 3.0, places=5)
+        self.assertAlmostEqual(ins_rna["batch.deletionMean"][3], 2.0, places=5)
+
+        # 2. Single DNA and single protein (including trailing colon) with no MSA -> 2 identical query rows.
+        for entries in (
+            self.export([dict(dna=dict(id="A", sequence=dna))]),
+            self.export([dict(protein=dict(id="A", sequence=PROTEIN, templates=[]))]),
+            self.export(flags=[f"--sequence={PROTEIN}"]),
+            self.export(flags=[f"--sequence={PROTEIN}:"]),
+        ):
+            rows = self.rows(entries)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0], rows[1])
+
+        # 3. RNA + ligands and Protein + RNA + ligand with no MSA -> 2 rows, ligand columns = 20 (UNK) on BOTH rows.
+        rna_lig = self.export([
+            dict(rna=dict(id="A", sequence=HAIRPIN)),
+            dict(ligand=dict(id="B", ccdCodes=["ATP"])),
+            dict(ligand=dict(id="C", ccdCodes=["MG"])),
+        ])
+        rows_rl = self.rows(rna_lig)
+        self.assertEqual(len(rows_rl), 2)
+        self.assertEqual(rows_rl[0], rows_rl[1])
+        self.assertTrue(all(code == 20 for code, _ in rows_rl[0][len(HAIRPIN):]))
+        self.assertTrue(all(code == 20 for code, _ in rows_rl[1][len(HAIRPIN):]))
+
+        prot_rna_lig = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, templates=[])),
+            dict(rna=dict(id="B", sequence=HAIRPIN)),
+            dict(ligand=dict(id="C", ccdCodes=["MG"])),
+        ])
+        rows_prl = self.rows(prot_rna_lig)
+        self.assertEqual(len(rows_prl), 2)
+        self.assertEqual(rows_prl[0], rows_prl[1])
+        self.assertEqual(rows_prl[0][-1][0], 20)
+        self.assertEqual(rows_prl[1][-1][0], 20)
+
+        # 4. Homomers (2 identical RNA or 2 identical proteins, no MSA) -> need_pairing=False -> 2 rows.
+        for hom in (
+            [dict(rna=dict(id="A", sequence=HAIRPIN)), dict(rna=dict(id="B", sequence=HAIRPIN))],
+            [dict(protein=dict(id="A", sequence=PROTEIN, templates=[])),
+             dict(protein=dict(id="B", sequence=PROTEIN, templates=[]))],
+        ):
+            rows_h = self.rows(self.export(hom))
+            self.assertEqual(len(rows_h), 2)
+            self.assertEqual(rows_h[0], rows_h[1])
+
+        # 5. Heteromer with >= 2 distinct proteins (with or without RNA), no MSA or query-only -> need_pairing=True -> 1 row!
+        for het in (
+            [dict(protein=dict(id="A", sequence=PROTEIN, templates=[])),
+             dict(protein=dict(id="B", sequence=prot_b, templates=[]))],
+            [dict(protein=dict(id="A", sequence=PROTEIN, templates=[])),
+             dict(protein=dict(id="B", sequence=prot_b, templates=[])),
+             dict(rna=dict(id="C", sequence=HAIRPIN))],
+            [dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=f">q\n{PROTEIN}\n", templates=[])),
+             dict(protein=dict(id="B", sequence=prot_b, unpairedMsa=f">q\n{prot_b}\n", templates=[])),
+             dict(rna=dict(id="C", sequence=HAIRPIN, unpairedMsa=query_only_rna))],
+        ):
+            het_res = self.export(het)
+            self.assertEqual(int(het_res["batch.sequences"]), 1)
+            self.assertEqual([c for c, _ in self.rows(het_res)[0]], list(het_res["batch.aatype"]))
+
+        # 6. Mixed chains: real MSA on chain A + no-MSA RNA on chain B -> RNA backfilled with query on rows >= 2.
+        prot_msa = a3m(PROTEIN, "MKKVLIVAGSTGIGKAAARL", "MKRILLVAGSTGVGKAAAKL")
+        mix_pr = self.export([
+            dict(protein=dict(id="A", sequence=PROTEIN, unpairedMsa=prot_msa, templates=[])),
+            dict(rna=dict(id="B", sequence=HAIRPIN)),
+        ])
+        rows_mpr = self.rows(mix_pr)
+        self.assertEqual(len(rows_mpr), 4)  # paired query + 3 unpaired rows
+        rna_q = [c for c, _ in rows_mpr[0][len(PROTEIN):]]
+        for r in range(4):
+            self.assertEqual([c for c, _ in rows_mpr[r][len(PROTEIN):]], rna_q)
+
+        # 7. Short RNA (len <= 4) with 2-seq .a3m skips alignment -> 2 identical query rows.
+        short_res = self.export([dict(rna=dict(id="A", sequence="GGCC", unpairedMsa=">q\nGGCC\n>h1\nAACC\n"))])
+        short_rows = self.rows(short_res)
+        self.assertEqual(len(short_rows), 2)
+        self.assertEqual(short_rows[0], short_rows[1])
+
+        # 7b. Ligand-only (--annotated-topology, C == 0) does not crash and keeps 1 row.
+        lig_only = self.export([dict(ligand=dict(id="L", smiles="OCC(O)CO"))], flags=["--annotated-topology"])
+        self.assertEqual(int(lig_only["batch.sequences"]), 1)
+
+        # 8. Non-Nucleo families keep exact existing single-seq row counts (zero regression).
+        for fam in ("protenix2", "mol1", "opendde"):
+            px_no_msa = self.export([dict(rna=dict(id="A", sequence=HAIRPIN))], family=fam)
+            px_q_only = self.export([dict(rna=dict(id="A", sequence=HAIRPIN, unpairedMsa=query_only_rna))], family=fam)
+            self.assertEqual(int(px_no_msa["batch.sequences"]), 1, fam)
+            self.assertEqual(int(px_q_only["batch.sequences"]), 1, fam)
+        af3_no_msa = self.export([dict(rna=dict(id="A", sequence=HAIRPIN))], family="alphafold3")
+        self.assertEqual(int(af3_no_msa["batch.sequences"]), 2)
 
 
 if __name__ == "__main__":

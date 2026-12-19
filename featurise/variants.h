@@ -27,9 +27,10 @@
 //               retrained for RNA. z_init is read off s_init (pairInitFromSingle: linear_no_bias_zinit1/2 take
 //               s_init, as OpenDDE's do), no MC dropout on the recycled pair, and every polymer chain is its own
 //               entity (entityKey chain: two copies of one RNA are entities 0 and 1; ligands group as before).
-//               Its MSA is Protenix's but for two things (familyMsa nucleo, protenix_pool.h): an RNA chain's
-//               alignment alone is read (Protenix wants a protein's), and paired rows go AFTER a protein chain's
-//               unpaired ones, and only where nothing is paired across chains
+//               Its MSA is Protenix's with RNA and query-only differences (familyMsa nucleo, protenix_pool.h):
+//               FeatureAssemblyLine runs even without an alignment (two query rows when <= 1 distinct protein chain,
+//               one when >= 2 trigger pairing deduplication), an RNA chain's alignment alone is read, and paired rows
+//               go AFTER a protein chain's unpaired ones when nothing is paired across chains
 //               (msa_featurizer.py merge_single_protein_paired_msa). N and DN, which have no base, are represented
 //               by C1' (nucleicUnknownRepC1). Its summary adds ptm_rna, the pTM over RNA tokens at US-align's RNA
 //               d0 (rnaPtm; ptm.h d0Rna). The bundle is the UNCONDITIONED model: its RnaTemplateEmbedder returns

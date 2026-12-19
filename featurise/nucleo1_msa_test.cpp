@@ -108,6 +108,49 @@ int main() {
     fs::remove_all(tmp);
   }
 
+  // Query-only / empty-MSA and ligand-only (C == 0) guards in applyProtenixMsa.
+  {
+    // C == 0 (ligand-only) must return false without indexing pairedRows[0].
+    Batch empty;
+    assert(!applyProtenixMsa(empty, {}, true));
+    assert(!applyProtenixMsa(empty, {}, false));
+
+    // Single RNA with no MSA: nucleo -> true (2 identical query rows); protenix -> false (untouched).
+    FeaturiseOptions o;
+    o.chainKinds = {"rna"};
+    o.duplicateQueryRow = false;
+    o.queryOnce = true;
+    o.nativeNonproteinMsa = true;
+    Batch bNuc = featuriseProtein("GGCGUACU", o);
+    assert(bNuc.sequences == 1);
+    const std::vector<float> origProfile = bNuc.profile;
+    assert(applyProtenixMsa(bNuc, {{"GGCGUACU", "rna", "", ""}}, true));
+    assert(bNuc.sequences == 2 && bNuc.pairedRows == 1);
+    assert(bNuc.msaMask.size() == (size_t)2 * bNuc.tokens);
+    for (int t = 0; t < bNuc.tokens; ++t) {
+      assert(bNuc.msa[t] == bNuc.msa[bNuc.tokens + t]);
+      assert(bNuc.msaMask[t] == 1 && bNuc.msaMask[bNuc.tokens + t] == 1);
+      assert(bNuc.deletionMean[t] == 0.0f);
+    }
+    assert(bNuc.profile == origProfile);
+
+    Batch bPx = featuriseProtein("GGCGUACU", o);
+    assert(!applyProtenixMsa(bPx, {{"GGCGUACU", "rna", "", ""}}, false));
+    assert(bPx.sequences == 1);
+
+    // 2 distinct protein chains with no MSA: nucleo needPairing deduplicates unpaired query -> 1 row.
+    FeaturiseOptions op;
+    op.chainKinds = {"protein", "protein"};
+    op.duplicateQueryRow = false;
+    op.queryOnce = true;
+    Batch bHet = featuriseProtein("MKKVLLVA:ACDEFGHI", op);
+    const std::vector<float> hetProfile = bHet.profile;
+    assert(applyProtenixMsa(bHet, {{"MKKVLLVA", "protein", "", ""}, {"ACDEFGHI", "protein", "", ""}}, true));
+    assert(bHet.sequences == 1 && bHet.pairedRows == 1);
+    assert(bHet.profile == hetProfile);
+    for (int t = 0; t < bHet.tokens; ++t) assert(bHet.deletionMean[t] == 0.0f && bHet.msaMask[t] == 1);
+  }
+
   std::cout << "nucleo1_msa_test: PASS\n";
   return 0;
 }
