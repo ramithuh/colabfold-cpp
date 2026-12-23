@@ -1,9 +1,11 @@
 """Real CPU feature checks for the nucleo1 dialect (Nucleo, nucleo_post_casp); no weights/GPU."""
+import http.server
 import json
 from pathlib import Path
 import struct
 import subprocess
 import tempfile
+import threading
 import unittest
 
 from folding_input_test import BINARY
@@ -128,16 +130,72 @@ class Nucleo1Test(unittest.TestCase):
     def test_no_template_slot_and_a_template_is_refused(self):
         self.assertEqual(self.export([dict(rna=dict(id="A", sequence=HAIRPIN, unpairedMsa=""))])["template.passes"], 0.0)
         self.export(flags=[f"--sequence={PROTEIN}", "--template=missing.pdb:A"], error="nucleo1 takes no template")
-        self.export(flags=[f"--sequence={PROTEIN}", "--search-templates"], error="nucleo1 takes no template")
+        self.export(flags=[f"--sequence={PROTEIN}", "--template-search-chains=0"], error="nucleo1 takes no template")
 
-    def export_raw_job(self, payload, family="nucleo1", subdir=None, cwd=None, error=None):
+        hits = []
+
+        class StubHandler(http.server.BaseHTTPRequestHandler):
+            def _reject(self):
+                hits.append((self.command, self.path))
+                self.send_response(400)
+                self.end_headers()
+                self.wfile.write(b"stub-400")
+
+            do_GET = _reject
+            do_POST = _reject
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), StubHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(timeout=5)))
+        msa_server = f"--msa-server=http://127.0.0.1:{server.server_address[1]}"
+
+        # Every template route must refuse BEFORE curl touches --msa-server (0 HTTP hits).
+        self.export(flags=[f"--sequence={PROTEIN}", "--search-templates", msa_server], error="nucleo1 takes no template")
+        self.export(flags=[f"--sequence={PROTEIN}", "--search", "--template-search-chains=0", msa_server],
+                    error="nucleo1 takes no template")
+        self.export(flags=[f"--sequence={PROTEIN}", "--search", "--template=missing.pdb:A", msa_server],
+                    error="nucleo1 takes no template")
+        self.export([dict(protein=dict(id="A", sequence=PROTEIN,
+                                       templates=[dict(mmcif="data_t\n#", queryIndices=[], templateIndices=[])]))],
+                    flags=["--search", msa_server], error="nucleo1 takes no template")
+        self.export_raw_job([dict(name="srv_tpl", sequences=[
+            dict(proteinChain=dict(sequence=PROTEIN, count=1, useStructureTemplate=True)),
+        ])], flags=["--search", msa_server], error="nucleo1 takes no template")
+        self.assertEqual(hits, [], f"template refusal must happen before MMseqs2 search, saw {hits}")
+
+        # AlphaFold Server job with useStructureTemplate: false (no search) succeeds.
+        srv_ok = self.export_raw_job([dict(name="srv_no_tpl", sequences=[
+            dict(proteinChain=dict(sequence=PROTEIN, count=1, useStructureTemplate=False)),
+        ])])
+        self.assertEqual(srv_ok["template.passes"], 0.0)
+
+        # --searched alone carries MSA only (allowed); combined with --search-templates refuses before reading disk.
+        searched_dir = self.root / "searched_dir"
+        searched_dir.mkdir()
+        (searched_dir / "search.a3m").write_text(a3m(PROTEIN, "MKKVLIVAGSTGIGKAAARL"))
+        searched_ok = self.export(flags=[f"--sequence={PROTEIN}", f"--searched={searched_dir}"])
+        self.assertEqual(searched_ok["template.passes"], 0.0)
+        self.assertEqual(int(searched_ok["batch.sequences"]), 3)
+        self.export(flags=[f"--sequence={PROTEIN}", f"--searched={searched_dir}", "--search-templates"],
+                    error="nucleo1 takes no template")
+        self.assertEqual(hits, [])
+
+        # Non-vacuous check: plain --search (no templates) DOES reach the local stub server.
+        self.export(flags=[f"--sequence={PROTEIN}", "--search", msa_server], error="HTTP 400")
+        self.assertGreaterEqual(len(hits), 1)
+
+    def export_raw_job(self, payload, family="nucleo1", subdir=None, cwd=None, flags=(), error=None):
         self.serial += 1
         out = self.root / f"features{self.serial}"
         job_dir = self.root if subdir is None else self.root / subdir
         job_dir.mkdir(parents=True, exist_ok=True)
         job = job_dir / f"job{self.serial}.json"
         job.write_text(json.dumps(payload))
-        command = [str(BINARY), "af3-featurise", str(out), "--no-weights", f"--family={family}", "--seed=7", f"--job={job}"]
+        command = [str(BINARY), "af3-featurise", str(out), "--no-weights", f"--family={family}", "--seed=7", f"--job={job}", *flags]
         result = subprocess.run(command, capture_output=True, text=True, cwd=cwd)
         if error:
             self.assertNotEqual(result.returncode, 0)
@@ -459,11 +517,16 @@ class Nucleo1Test(unittest.TestCase):
         self.assertEqual(int(lig_only["batch.sequences"]), 1)
 
         # 8. Non-Nucleo families keep exact existing single-seq row counts (zero regression).
-        for fam in ("protenix2", "mol1", "opendde"):
+        for fam in ("protenix2", "mol1"):
             px_no_msa = self.export([dict(rna=dict(id="A", sequence=HAIRPIN))], family=fam)
             px_q_only = self.export([dict(rna=dict(id="A", sequence=HAIRPIN, unpairedMsa=query_only_rna))], family=fam)
-            self.assertEqual(int(px_no_msa["batch.sequences"]), 1, fam)
-            self.assertEqual(int(px_q_only["batch.sequences"]), 1, fam)
+            self.assertEqual(int(px_no_msa["batch.sequences"]), 2, fam)
+            self.assertEqual(int(px_q_only["batch.sequences"]), 2, fam)
+        for fam in ("opendde", "opendde_v2"):
+            od_no_msa = self.export([dict(rna=dict(id="A", sequence=HAIRPIN))], family=fam)
+            od_q_only = self.export([dict(rna=dict(id="A", sequence=HAIRPIN, unpairedMsa=query_only_rna))], family=fam)
+            self.assertEqual(int(od_no_msa["batch.sequences"]), 1, fam)
+            self.assertEqual(int(od_q_only["batch.sequences"]), 1, fam)
         af3_no_msa = self.export([dict(rna=dict(id="A", sequence=HAIRPIN))], family="alphafold3")
         self.assertEqual(int(af3_no_msa["batch.sequences"]), 2)
 
@@ -690,6 +753,43 @@ class Nucleo1Test(unittest.TestCase):
                                      f"--a3m={f_u1}", f"--paired-a3m={f_p1},{f_empty}"])
         self.assertEqual(self.rows(cli_1pr), self.rows(job_1pr))
         self.assertEqual(cli_1pr["batch.profile"], job_1pr["batch.profile"])
+
+    def test_dna_unknown_msa_slot_31_and_helico_entity_isolation(self):
+        # protenixDnClass stays inherited true from protenix2: DNA unknown DN -> MSA slot 31, RNA unknown N -> 30,
+        # while the 31-class profile keeps both at class 30 (targetDnClass is false for 447-wide weights).
+        mix = [dict(dna=dict(id="A", sequence="NACGTN")), dict(rna=dict(id="B", sequence="NACGUN", unpairedMsa=""))]
+        nuc = self.export(mix)
+        rows = self.rows(nuc)
+        self.assertEqual(len(rows), 2)
+        for r in range(2):
+            self.assertEqual(rows[r][0][0], 31)   # DNA 5' DN -> MSA slot 31
+            self.assertEqual(rows[r][5][0], 31)   # DNA 3' DN -> MSA slot 31
+            self.assertEqual(rows[r][6][0], 30)   # RNA 5' N  -> MSA slot 30
+            self.assertEqual(rows[r][11][0], 30)  # RNA 3' N  -> MSA slot 30
+        self.assertEqual(nuc["batch.aatype"][0], 30)
+        self.assertEqual(nuc["batch.aatype"][6], 30)
+        self.assertEqual(len(nuc["batch.profile"]), 12 * 31)
+        for tok in (0, 5, 6, 11):
+            prof = nuc["batch.profile"][tok * 31:(tok + 1) * 31]
+            self.assertEqual(prof[30], 1.0)
+            self.assertEqual(sum(prof), 1.0)
+        # helico overrides protenixDnClass=false -> DNA unknown stays at 30.
+        hel = self.export(mix, family="helico")
+        self.assertEqual(self.rows(hel)[0][0][0], 30)
+
+        # entityKey 3 (helico) vs 4 (nucleo1) stay strictly distinct:
+        # helico merges identical proteins AND near-identical proteins; nucleo1 separates every polymer chain.
+        near_prot = "A" + PROTEIN[1:]
+        for pair in (
+            [dict(protein=dict(id="A", sequence=PROTEIN)), dict(protein=dict(id="B", sequence=PROTEIN))],
+            [dict(protein=dict(id="A", sequence=PROTEIN)), dict(protein=dict(id="B", sequence=near_prot))],
+        ):
+            hel_p = self.export(pair, family="helico")
+            nuc_p = self.export(pair, family="nucleo1")
+            self.assertEqual(len(set(hel_p["batch.entityId"])), 1)
+            self.assertEqual(set(hel_p["batch.symId"]), {1, 2})
+            self.assertEqual(len(set(nuc_p["batch.entityId"])), 2)
+            self.assertEqual(set(nuc_p["batch.symId"]), {1})
 
 
 if __name__ == "__main__":

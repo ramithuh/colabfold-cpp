@@ -961,6 +961,14 @@ inline Af3Export exportAf3(const Args& args) {
   // handed in is refused rather than dropped (and a search would send the sequences to a server for nothing)
   if (D.msaFree && (alignment.present || jobAlignment || args.has("search") || !args.option("searched").empty()))
     throw std::runtime_error(familyName + " reads no alignment (it was trained without one): drop --search/--a3m, and give it --contacts=");
+  // noTemplateEmbedder (nucleo1): refuse every template source before --searched or MMseqs2 (--search-templates /
+  // --template-search-chains) touches disk or network
+  if (D.noTemplateEmbedder) {
+    bool any = !args.option("template").empty() || args.has("search-templates") || !args.option("template-search-chains").empty()
+               || (haveJob && !request.templates.empty());
+    for (auto& list : jobTemplates) any = any || !list.empty();
+    if (any) throw std::runtime_error(familyName + " takes no template (its bundle carries no template embedder)");
+  }
   // --searched=<dir>: a search an earlier featurisation saved there (featuriseAf3Into), read back as that search set it
   if (!args.option("searched").empty()) {
     if (alignment.present || jobAlignment || args.has("search") || args.has("search-templates"))
@@ -1483,14 +1491,10 @@ inline Af3Export exportAf3(const Args& args) {
     for (auto& list : jobTemplates) any = any || !list.empty();
     if (any) throw std::runtime_error("helico takes no template (its weights only ever saw empty slots); give it --contacts=");
   }
-  // nucleo1: the bundle has no template embedder (its RnaTemplateEmbedder, zero with no template, is not carried), so a
-  // template would be read by nothing: refused, and no slot built (the trunk skips a stack of zero passes)
-  if (D.noTemplateEmbedder) {
-    bool any = !args.option("template").empty() || args.has("search-templates") || !args.option("template-search-chains").empty();
-    for (auto& list : jobTemplates) any = any || !list.empty();
-    if (any) throw std::runtime_error(familyName + " takes no template (its bundle carries no template embedder)");
-    E.m("template.passes", 0);
-  } else addTemplates(out, args, batch, D, chains, jobTemplates, haveJob ? &request : nullptr, found);
+  // nucleo1: the bundle has no template embedder (its RnaTemplateEmbedder, zero with no template, is not carried), so no
+  // slot is built (the trunk skips a stack of zero passes; any template was already refused before search)
+  if (D.noTemplateEmbedder) E.m("template.passes", 0);
+  else addTemplates(out, args, batch, D, chains, jobTemplates, haveJob ? &request : nullptr, found);
   // (the job's declared bonds as LINK records, as export-model.mjs passes them to toPdb)
   batch.asymId = batch.outputAsymId;
   applyOutputResidueNumbering(batch, request, numbering.output);

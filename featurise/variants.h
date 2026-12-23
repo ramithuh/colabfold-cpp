@@ -33,9 +33,11 @@
 //               go AFTER a protein chain's unpaired ones when nothing is paired across chains
 //               (msa_featurizer.py merge_single_protein_paired_msa). N and DN, which have no base, are represented
 //               by C1' (nucleicUnknownRepC1). Its summary adds ptm_rna, the pTM over RNA tokens at US-align's RNA
-//               d0 (rnaPtm; ptm.h d0Rna). The bundle is the UNCONDITIONED model: its RnaTemplateEmbedder returns
-//               zero with no template (empty_returns_zero) and its ContactMapModule is skipped with no map, so
-//               neither is carried, no template slot is built and a template is refused (noTemplateEmbedder)
+//               d0 (rnaPtm; ptm.h d0Rna). Its target_feat stays 447 wide (targetDnClass false; protenixDnClass stays
+//               inherited true so DNA unknown maps to MSA slot 31). The bundle is the UNCONDITIONED model: its
+//               RnaTemplateEmbedder returns zero with no template (empty_returns_zero) and its ContactMapModule is
+//               skipped with no map, so neither is carried, no template slot is built and a template is refused
+//               (noTemplateEmbedder)
 // (included by dialect.h inside namespace lf)
 
 struct FamilyVariant {

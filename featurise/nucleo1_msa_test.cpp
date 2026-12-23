@@ -1,6 +1,7 @@
 // c++ -std=c++17 featurise/nucleo1_msa_test.cpp -o /tmp/nucleo1_msa_test && /tmp/nucleo1_msa_test
 // Unit tests for Nucleo MSA fixes: F5 (jobFromJson msaBaseDir), F7a/F7b (pxSpeciesId + paired dedup + species
 // intersection), F8 (Stockholm '.' in parseA3m / trimTrailingInsertions), F10 (a3mQueryMatches + pxPairedFits).
+#include "af3_weights.h"
 #include "job.h"
 #include "msa.h"
 #include "protenix_pool.h"
@@ -149,6 +150,24 @@ int main() {
     assert(bHet.sequences == 1 && bHet.pairedRows == 1);
     assert(bHet.profile == hetProfile);
     for (int t = 0; t < bHet.tokens; ++t) assert(bHet.deletionMean[t] == 0.0f && bHet.msaMask[t] == 1);
+  }
+
+  // Dialect invariants: targetDnClass=false (447-wide weights, emitted as 0), protenixDnClass=true (inherited,
+  // featuriser-only), entityKey=4 (distinct from helico's 3), dedupeSelfMsa=0, dropTerminalAtoms=0, mseResidue=0.
+  {
+    const FamilyFlags& nuc = familyFor("nucleo1");
+    const FamilyFlags& hel = familyFor("helico");
+    assert(!nuc.targetDnClass && nuc.protenixDnClass);
+    assert(!hel.targetDnClass && !hel.protenixDnClass);
+    assert(nuc.entityKey == 4 && hel.entityKey == 3);
+    assert(nuc.dedupeSelfMsa == 0 && nuc.dropTerminalAtoms == 0 && nuc.mseResidue == 0);
+    assert(!nuc.ligandResidueRestype && !nuc.templateBoltzOffsets);
+    bool sawTargetDnZero = false, sawProtenixDn = false;
+    for (const auto& [k, v] : dialectWalk(dialectRow("nucleo1"))) {
+      if (k == "targetDnClass") { assert(v == "0"); sawTargetDnZero = true; }
+      if (k == "protenixDnClass") sawProtenixDn = true;
+    }
+    assert(sawTargetDnZero && !sawProtenixDn);
   }
 
   std::cout << "nucleo1_msa_test: PASS\n";
