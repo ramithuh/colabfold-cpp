@@ -238,6 +238,8 @@ class NucleoConditioningTest(unittest.TestCase):
         distance, bins = geometry(coords)
         self.assertEqual(list(entries[f"batch.rnaTemplate.{k}.distance"]), distance)
         self.assertEqual(list(entries[f"batch.rnaTemplate.{k}.bin"]), bins)
+        self.assertEqual(list(entries[f"batch.rnaTemplate.{k}.coords"]), [f32(x) for p in coords for x in (p or (0., 0., 0.))])
+        self.assertEqual(list(entries[f"batch.rnaTemplate.{k}.mask"]), [float(p is not None) for p in coords])
 
     def test_a_full_template_from_pdb_and_mmcif(self):
         helix = [c1(k) for k in range(8)]
@@ -251,7 +253,8 @@ class NucleoConditioningTest(unittest.TestCase):
         by_job = self.export([DUPLEX], nucleo=dict(templates=[dict(text=pdb(helix), chain="A")]))
         self.slot(by_job, 0, helix)
         plain = self.export([DUPLEX])
-        self.assertEqual({k for k in got if k not in plain}, {"batch.rnaTemplates", "batch.rnaTemplate.0.distance", "batch.rnaTemplate.0.bin"})
+        self.assertEqual({k for k in got if k not in plain}, {"batch.rnaTemplates", "batch.rnaTemplate.0.distance",
+                         "batch.rnaTemplate.0.bin", "batch.rnaTemplate.0.coords", "batch.rnaTemplate.0.mask"})
         self.assertEqual([k for k in plain if k != "said" and plain[k] != got[k]], [])
 
     def test_c1_prime_wins_and_the_bins_are_open(self):

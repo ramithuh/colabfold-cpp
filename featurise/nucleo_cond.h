@@ -617,17 +617,19 @@ inline std::vector<RnaTemplateSpec> rnaTemplateSpecs(const std::string& arg) {
   return out;
 }
 
-// the slots, written as the trunk reads them: batch.rnaTemplates of them, each batch.rnaTemplate.<k>.distance and .bin
+// Keep the original pair tensors for readers that use them. The CUDA trunk
+// also needs the mapped coordinates and mask to reproduce FP32 cdist.
 inline void nucleoTemplates(Entries& E, std::vector<std::string>& said, const Batch& b, const std::vector<RnaTemplateSpec>& specs,
                             const std::vector<std::string>* chainIds = nullptr) {
   if ((int)specs.size() > MAX_RNA_TEMPLATE_SLOTS)
     throw std::runtime_error("Nucleo supports at most " + std::to_string(MAX_RNA_TEMPLATE_SLOTS) + " RNA template slots (got " + std::to_string(specs.size()) + ")");
   for (size_t k = 0; k < specs.size(); ++k) {
-    const RnaTemplateSlot slot = rnaTemplateSlot(specs[k].text, b, specs[k].options, chainIds, specs[k].parsed ? &*specs[k].parsed : nullptr);
+    RnaTemplateSlot slot = rnaTemplateSlot(specs[k].text, b, specs[k].options, chainIds, specs[k].parsed ? &*specs[k].parsed : nullptr);
     std::vector<float> bin, distance;
     packRnaTemplateSlot(slot, b.tokens, bin, distance);
     const std::string p = "batch.rnaTemplate." + std::to_string(k);
     E.t(p + ".distance", std::move(distance)); E.t(p + ".bin", std::move(bin));
+    E.t(p + ".coords", std::move(slot.coords)); E.t(p + ".mask", std::move(slot.mask));
     said.push_back("rna template " + std::to_string(k) + ": " + specs[k].label + ", " + std::to_string(slot.covered) + "/" + std::to_string(slot.of) + " residues");
   }
   if (!specs.empty()) E.m("batch.rnaTemplates", (double)specs.size());
